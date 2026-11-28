@@ -83,6 +83,12 @@ downloads country lists from ipdeny.com once a day.
 - nftables table `helm-guard`: port 9311 is reachable from localhost and
   Docker networks only. Kept even with `HELM_BIND=0.0.0.0`: on Coolify or
   before Dokploy's Traefik is up, it is the only rule closing the port.
+- `/etc/perimeter/` only for missing files: `cloudflare.txt` (from
+  cloudflare.com/ips-v4 and ips-v6), `web-limit.nft` (slow mode: 2 new
+  connections/s, burst 30, per IPv4 on 80/443) and `origin-lock.nft` (443
+  tcp/udp from Cloudflare only). Both exempt Cloudflare, private ranges and
+  the `ignoreip` addresses present at install time, and start off; the app
+  turns them on, the agent restores them at start.
 - Existing files are never overwritten without confirmation. The env file
   only gets missing keys.
 
@@ -106,7 +112,7 @@ The script downloads `HELM_URL`, checks `HELM_SHA256`, and extracts
 Stops the service, backs up `/var/lib/helm-agent` and `/etc/helm-agent` to
 `/var/backups/helm-agent-<timestamp>` (root only, contains secrets), removes
 the nftables tables the agent created, the route or Caddy file it added,
-`jail.local` if this installer created it, and the agent files. Caddy and
+`jail.local` and `/etc/perimeter` if this installer created them, and the agent files. Caddy and
 CrowdSec are purged only if this installer added them and you confirm.
 Other packages stay.
 

@@ -18,7 +18,14 @@
     <string name="aud_host">Server</string>
     <string name="aud_patch">Patch host</string>
     <string name="aud_patch_hold">Hold to patch</string>
+    <plurals name="aud_patch_what">
+        <item quantity="one">Updates %d fixable package on the server. Services keep running; a reboot may be needed.</item>
+        <item quantity="other">Updates %d fixable packages on the server. Services keep running; a reboot may be needed.</item>
+    </plurals>
     <string name="aud_redeploy_hold">Hold to redeploy</string>
+    <string name="aud_redeploy_what">Restarts the service on the same image. Only helps once a newer image has been published; re-scan afterwards to confirm.</string>
+    <string name="aud_fixable_count">%1$d/%2$d fixable</string>
+    <string name="aud_no_fix">No fix yet</string>
     <string name="aud_auto">Auto-fix</string>
     <string name="aud_auto_hold">Hold to enable</string>
     <string name="aud_auto_hold_data">Hold: keeps data</string>

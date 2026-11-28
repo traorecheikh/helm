@@ -144,6 +144,8 @@ class VulnTest(Base):
         fake_bin(f"{root}/bin", "apt-config", "print('APT::Periodic::Unattended-Upgrade \"1\";')")
         fake_bin(f"{root}/bin", "apt", "")
         fake_bin(f"{root}/bin", "apt-mark", "")
+        fake_bin(f"{root}/bin", "apt-get", "open(D + '/apt.jsonl', 'a').write(json.dumps(a) + '\\n')\nprint('1 upgraded, 0 newly installed')")
+        agent.UPDATES_FLAG = f"{agent.STATE}/updates.running"
         fake_bin(f"{root}/trivybin", "trivy", "open(D + '/calls.jsonl', 'a').write(json.dumps({'args': a, 'env': sorted(os.environ)}) + '\\n')\n"
                  "if a == ['--version']: print('Version: 0.0.0-test'); sys.exit(0)\n"
                  "if '--download-db-only' in a: sys.exit(0)\n"
@@ -259,6 +261,50 @@ class VulnTest(Base):
         self.assertEqual(self.enable("compose", "cmp1"), (400, {"error": "Databases are never fixed automatically"}))
         self.assertEqual(self.enable("application", "nope")[0], 400)
         self.assertEqual(self.call("PUT", "/vulns/autofix", "member", json.dumps({"platform": "dokploy", "kind": "application", "id": "app1", "enabled": True}).encode())[0], 403)
+
+    def apt_then_rescan(self, path):
+        if os.path.exists(f"{self.fake.name}/apt.jsonl"):
+            os.remove(f"{self.fake.name}/apt.jsonl")
+        status, out = self.call("POST", path)
+        for _ in range(200):
+            if agent.load_json("audit.json", {}).get("trigger") == "host_patch" and not agent.audit_lock.locked():
+                break
+            time.sleep(0.05)
+        self.assertEqual([t["target"] for t in agent.load_json("audit.json", {})["targets"]], ["host"])
+        with open(f"{self.fake.name}/apt.jsonl") as f:
+            return status, out, json.loads(f.readline())[5:]
+
+    def test_updates_install_upgrades_everything_then_rescans_host(self):
+        with mock.patch.object(agent, "deploy_running", return_value=True):
+            self.assertEqual(self.call("POST", "/updates/install"), (400, {"error": "A deployment or update is running, try again after it finishes"}))
+        self.assertEqual(self.call("POST", "/updates/install", "member")[0], 403)
+        self.assertEqual(self.apt_then_rescan("/updates/install"), (202, {"started": True}, ["upgrade"]))
+        self.assertTrue(any(e.get("kind") == "updates_done" for e in agent.history))
+
+    def test_fix_host_upgrades_only_fixable_packages(self):
+        self.assertEqual(self.call("POST", "/vulns/fix-host"), (400, {"error": "Nothing to fix"}))
+        findings = [{"id": f"CVE-{i}", "package": pkg, "severity": "high", "fixable": fixable} for i, (pkg, fixable) in enumerate(
+            [("openssl", True), ("libssl3", True), ("openssl", True), ("bash", False), ("-oAPT::Foo=1", True)])]
+        agent.save_json("audit.json", {"targets": [{"kind": "host", "target": "host", "findings": findings}]})
+        self.assertEqual(self.call("POST", "/vulns/fix-host", "member")[0], 403)
+        with mock.patch.object(agent, "deploy_running", return_value=True):
+            self.assertEqual(self.call("POST", "/vulns/fix-host")[0], 400)
+        status, out, command = self.apt_then_rescan("/vulns/fix-host")
+        self.assertEqual((status, out["packages"], command), (202, ["libssl3", "openssl"], ["install", "--only-upgrade", "libssl3", "openssl"]))
+        self.assertIn("vérifie après coup", out["messageFr"])
+
+    def test_redeploy_owner_of_image(self):
+        target = lambda ref: json.dumps({"target": ref}).encode()
+        self.assertEqual(self.call("POST", "/vulns/redeploy", "member", target("web:1"))[0], 403)
+        self.assertEqual(self.call("POST", "/vulns/redeploy", body=b"{}"), (400, {"error": "Send the image target to redeploy"}))
+        self.assertEqual(self.call("POST", "/vulns/redeploy", body=target("orphan:1")), (400, {"error": "No owning service found, cannot redeploy"}))
+        with mock.patch.object(agent, "deploy_running", return_value=True):
+            self.assertEqual(self.call("POST", "/vulns/redeploy", body=target("web:1"))[0], 400)
+        self.assertEqual(self.calls, [])
+        status, out = self.call("POST", "/vulns/redeploy", body=target("web:1"))
+        self.assertEqual((status, out["requested"], out["service"]["id"]), (202, True, "app1"))
+        self.assertIn("vérifie après coup", out["messageFr"])
+        self.assertEqual(self.calls, ["application.redeploy"])
 
     def test_autofix_tiers(self):
         agent.audit_run("test", now=BUSY)

@@ -88,7 +88,7 @@ private fun ShieldConfirm(
     Sub(line, Modifier.padding(top = 8.dp), size = 14)
     extra?.invoke()
     Box(Modifier.height(20.dp))
-    HoldButton(hold, holdMs, onConfirm)
+    HoldButton(hold, holdMs, onConfirm = onConfirm)
     Box(Modifier.height(8.dp))
     Btn(tr(R.string.cancel), onCancel)
 }

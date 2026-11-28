@@ -10,12 +10,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -77,13 +77,12 @@ fun logLevel(line: String): Int {
 @Composable
 fun LogBox(lines: List<LogLine>, modifier: Modifier = Modifier, follow: Boolean = true, tags: Map<String, Color> = emptyMap()) {
     val state = rememberLazyListState()
-    val nearEnd by remember {
-        derivedStateOf {
-            val li = state.layoutInfo
-            li.totalItemsCount == 0 || (li.visibleItemsInfo.lastOrNull()?.index ?: 0) >= li.totalItemsCount - 3
-        }
+    var stick by remember { mutableStateOf(true) }
+    LaunchedEffect(state) {
+        snapshotFlow { (state.isScrollInProgress && state.lastScrolledBackward) to !state.canScrollForward }
+            .collect { (userUp, atEnd) -> if (userUp) stick = false else if (atEnd) stick = true }
     }
-    LaunchedEffect(lines.size) { if (follow && nearEnd && lines.isNotEmpty()) state.scrollToItem(lines.lastIndex) }
+    LaunchedEffect(lines.size, stick, follow) { if (follow && stick && lines.isNotEmpty()) state.scrollToItem(lines.lastIndex) }
     LazyColumn(
         modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black),
         state,

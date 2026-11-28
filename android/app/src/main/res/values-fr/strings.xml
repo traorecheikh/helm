@@ -9,7 +9,6 @@
     <string name="n60_days_service_by_service">60 jours, service par service</string>
     <string name="a_branch_name_uses_letters_digits">Nom de branche invalide</string>
     <string name="a_build_that_fails_does_not">Un build en échec ne remplace pas la version déjà en ligne.</string>
-    <string name="accept">Accepter</string>
     <string name="access_key">Clé d\'accès</string>
     <string name="actions">Actions</string>
     <string name="actions_come_back_when_you_are">Les actions reviennent une fois en ligne. Les alertes arrivent toujours en notifications.</string>
@@ -546,7 +545,7 @@
     <string name="world_map_most_active">"Carte du monde. Les plus actifs : "</string>
     <string name="world_map_no_attack_in_the">Carte du monde. Aucune attaque ces dernières 24 heures.</string>
     <string name="you_will_need_the_address_of">Il faudra l\'adresse de l\'agent Helm et un accès au serveur</string>
-    <string name="your_dokploy_nin_your_pocket">Votre Dokploy,\ndans la poche</string>
+    <string name="your_dokploy_nin_your_pocket">Votre serveur,\ndans la poche</string>
     <string name="your_phone_and_paired_phones_stay">Ce téléphone et les téléphones appairés restent connectés, quoi qu\'on bloque.</string>
     <string name="your_phone_every_paired_phone_and">Ce téléphone, tous les téléphones appairés et le Sénégal restent toujours connectés : impossible de se bloquer soi-même.</string>
     <string name="your_phone_is_online_but_the">Le téléphone est en ligne, mais le serveur n\'a pas répondu. Derniers chiffres vus à %1$s : mémoire %2$s %%, disque %3$s %%.</string>

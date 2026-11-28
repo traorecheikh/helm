@@ -26,6 +26,7 @@ private val Context.ds by preferencesDataStore("helm")
 
 val ALERT_KEYS = listOf("build", "server", "backup", "ban", "activity")
 private val DEFAULT_ALERTS = setOf("build", "server", "backup", "ban")
+val HOME_CARDS = listOf("problems", "meters", "vulns", "mail")
 
 @Serializable
 data class Server(val id: Int, val name: String, val url: String, val deviceId: String, val role: String) {
@@ -49,6 +50,8 @@ data class Config(
     val quietStart: Int = 23 * 60,
     val quietEnd: Int = 7 * 60,
     val morningAt: Int = 8 * 60,
+    val homeOrder: List<String> = HOME_CARDS,
+    val homeHidden: Set<String> = emptySet(),
 ) {
     val owner get() = role == "owner"
     val demo get() = url == DEMO_URL
@@ -75,6 +78,8 @@ object Store {
     private val kQuietStart = intPreferencesKey("quiet_start")
     private val kQuietEnd = intPreferencesKey("quiet_end")
     private val kMorning = intPreferencesKey("morning_at")
+    private val kHomeOrder = stringPreferencesKey("home_order")
+    private val kHomeHidden = stringSetPreferencesKey("home_hidden")
 
     private val _config = MutableStateFlow<Config?>(null)
     val config: StateFlow<Config?> = _config
@@ -113,6 +118,8 @@ object Store {
             quietStart = p[kQuietStart] ?: d.quietStart,
             quietEnd = p[kQuietEnd] ?: d.quietEnd,
             morningAt = p[kMorning] ?: d.morningAt,
+            homeOrder = p[kHomeOrder]?.split(',')?.let { (it.filter(HOME_CARDS::contains) + HOME_CARDS).distinct() } ?: d.homeOrder,
+            homeHidden = p[kHomeHidden] ?: d.homeHidden,
         )
     }
 
@@ -153,6 +160,7 @@ object Store {
     suspend fun setOnboarded(v: Boolean) = edit { this[kOnboarded] = v }
     suspend fun setQuiet(on: Boolean, start: Int, end: Int) = edit { this[kQuietOn] = on; this[kQuietStart] = start; this[kQuietEnd] = end }
     suspend fun setMorning(minutes: Int) = edit { this[kMorning] = minutes }
+    suspend fun setHome(order: List<String>, hidden: Set<String>) = edit { this[kHomeOrder] = order.joinToString(","); this[kHomeHidden] = hidden }
 
     suspend fun signOut() {
         val ids = readServers(app.ds.data.first()).map { it.id }.ifEmpty { listOf(0) }

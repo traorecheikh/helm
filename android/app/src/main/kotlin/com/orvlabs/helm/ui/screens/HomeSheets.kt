@@ -1,7 +1,22 @@
 package com.orvlabs.helm.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
+import sh.calvin.reorderable.ReorderableColumn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -77,6 +92,67 @@ internal fun ServersSheet(visible: Boolean, cfg: Config?, onClose: () -> Unit, o
         }
         Li(tr(R.string.add_a_server), left = { IconTile(Ph.Plus) }, onClick = onAdd)
     }
+}
+
+@Composable
+internal fun HomeLayoutSheet(visible: Boolean, cfg: Config?, stalwart: Boolean, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val saved = cfg ?: Config()
+    val hidden = saved.homeHidden
+    var order by remember(saved.homeOrder) { mutableStateOf(saved.homeOrder) }
+    val save: (List<String>, Set<String>) -> Unit = { o, h -> order = o; scope.launch { Store.setHome(o, h) } }
+    val flip: (String) -> Set<String> = { if (it in hidden) hidden - it else hidden + it }
+    val shown = order.filter { it != "mail" || stalwart }
+    val move: (Int, Int) -> Unit = move@{ from, to ->
+        if (to !in shown.indices || from == to) return@move
+        val rest = shown.toMutableList().apply { add(to, removeAt(from)) }.iterator()
+        save(order.map { if (it in shown) rest.next() else it }, hidden)
+    }
+    val names = mapOf("problems" to R.string.problems, "meters" to R.string.resources, "vulns" to R.string.aud_title, "mail" to R.string.mail)
+    SheetFrame(visible, onClose) {
+        H2(tr(R.string.home_customize))
+        LayoutRow(tr(R.string.updates), "update" !in hidden, { save(order, flip("update")) }, Modifier.padding(top = 8.dp))
+        ReorderableColumn(shown, move, onMove = { Haptics.fire(Feel.Tick) }) { i, id, dragging ->
+            key(id) {
+                ReorderableItem(Modifier.clip(RoundedCornerShape(16.dp)).background(if (dragging) H.c.raise else H.c.card)) {
+                    LayoutRow(
+                        tr(names.getValue(id)), id !in hidden, { save(order, flip(id)) },
+                        grip = Modifier.draggableHandle(onDragStarted = { Haptics.fire(Feel.Tick) }),
+                        up = { move(i, i - 1) }.takeIf { i > 0 },
+                        down = { move(i, i + 1) }.takeIf { i < shown.lastIndex },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayoutRow(
+    name: String, on: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier,
+    grip: Modifier? = null, up: (() -> Unit)? = null, down: (() -> Unit)? = null,
+) {
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        Box((grip ?: Modifier).size(40.dp).clearAndSetSemantics {}, Alignment.Center) { if (grip != null) Ico(Ph.Grip, size = 18, tint = H.c.muted) }
+        Row(
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .toggleable(on, role = Role.Switch) { Haptics.fire(if (it) Feel.ToggleOn else Feel.ToggleOff); onToggle() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Txt(name, Modifier.weight(1f), weight = 600)
+            if (grip != null) {
+                MoveButton(Ph.Up, tr(R.string.home_move_up, name), up)
+                MoveButton(Ph.Down, tr(R.string.home_move_down, name), down)
+            }
+            Toggle(on)
+        }
+    }
+}
+
+@Composable
+private fun MoveButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: (() -> Unit)?) {
+    val m = if (onClick == null) Modifier.alpha(0.3f) else Modifier.press(onClick, label).semantics { contentDescription = label }
+    Box(m.size(48.dp), Alignment.Center) { Ico(icon, size = 18, tint = H.c.muted) }
 }
 
 @Composable

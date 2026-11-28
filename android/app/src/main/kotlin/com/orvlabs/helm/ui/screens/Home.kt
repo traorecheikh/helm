@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ fun HomeScreen(nav: NavController) {
     var alerts by remember { mutableStateOf(false) }
     var servers by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var customizing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snap = s.snap
     LaunchedEffect(Unit) { AnomalyWatch.start() }
@@ -87,17 +89,18 @@ fun HomeScreen(nav: NavController) {
         if (s.pending > 0) {
             Banner(trn(R.plurals.home_phones, s.pending), Ph.Phone, Modifier.padding(top = 8.dp).press({ nav.navigate(SettingsR) }))
         }
-        HomeUpdate(Modifier.padding(top = 8.dp))
+        if ("update" !in cfg?.homeHidden.orEmpty()) HomeUpdate(Modifier.padding(top = 8.dp))
         Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
             when {
                 snap == null && s.loading -> Card(Modifier.height(190.dp), color = H.c.raise) {}
                 snap == null -> Failure(s.link == Link.Auth, s.error.orEmpty(), nav)
-                else -> Content(s, snap, problems, anomalies, cfg, nav, ripple)
+                else -> Content(s, snap, problems, anomalies, cfg, nav, ripple) { customizing = true }
             }
         }
         ServersSheet(servers, cfg, { servers = false }, { servers = false; adding = true }) { id -> servers = false; scope.launch { switchServer(id) } }
         AlertsSheet(alerts, nav) { alerts = false }
         if (adding) AddServerSheet { adding = false }
+        HomeLayoutSheet(customizing, cfg, snap?.caps?.stalwart == true) { customizing = false }
     }
 }
 
@@ -152,15 +155,23 @@ private fun Failure(auth: Boolean, error: String, nav: NavController) {
 }
 
 @Composable
-private fun Content(s: PulseState, snap: Snapshot, problems: List<Problem>, anomalies: List<Anomaly>, cfg: Config?, nav: NavController, ripple: Int) {
+private fun Content(s: PulseState, snap: Snapshot, problems: List<Problem>, anomalies: List<Anomaly>, cfg: Config?, nav: NavController, ripple: Int, onCustomize: () -> Unit) {
     val down = s.link == Link.Unreachable
     val dim = s.link == Link.Offline
     if (dim) Banner(tr(R.string.home_offline, clock(snap.at)), Ph.Offline)
     Hero(s, snap, cfg, ripple, nav, anomalies, problems.isNotEmpty())
-    if (!down) problems.forEach { ProblemCard(it, nav) }
-    Meters(snap, s, Modifier.alpha(if (down || dim) 0.45f else 1f)) { nav.goTab(ServerR) }
-    if (!down) HomeVulns()
-    if (!down && snap.caps.stalwart) HomeMail()
+    val layout = cfg ?: Config()
+    layout.homeOrder.filter { it !in layout.homeHidden }.forEach { id ->
+        key(id) {
+            when (id) {
+                "problems" -> if (!down) problems.forEach { ProblemCard(it, nav) }
+                "meters" -> Meters(snap, s, Modifier.alpha(if (down || dim) 0.45f else 1f)) { nav.goTab(ServerR) }
+                "vulns" -> if (!down) HomeVulns()
+                "mail" -> if (!down && snap.caps.stalwart) HomeMail()
+            }
+        }
+    }
+    Btn(tr(R.string.home_customize), onCustomize, icon = Ph.Edit)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

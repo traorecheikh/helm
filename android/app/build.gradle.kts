@@ -79,6 +79,7 @@ dependencies {
     implementation(libs.unstyled.sheet)
     implementation(libs.unstyled.switch)
     implementation(libs.phosphor)
+    implementation(libs.reorderable)
     implementation(libs.glance)
     implementation(libs.work)
     implementation(libs.wearable)

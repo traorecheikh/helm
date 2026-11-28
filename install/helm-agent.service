@@ -7,6 +7,8 @@ Wants=network-online.target
 EnvironmentFile=/etc/helm-agent/env
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=-/usr/sbin/nft -f /etc/helm-agent/guard.nft
+ExecStartPre=-/bin/sh -c '[ -e /etc/perimeter/web-limit.off ] || exec /usr/sbin/nft -f /etc/perimeter/web-limit.nft'
+ExecStartPre=-/bin/sh -c '[ ! -e /etc/perimeter/origin-lock.on ] || exec /usr/sbin/nft -f /etc/perimeter/origin-lock.nft'
 ExecStart=/usr/bin/python3 -I /usr/local/bin/helm-agent
 Restart=always
 RestartSec=5

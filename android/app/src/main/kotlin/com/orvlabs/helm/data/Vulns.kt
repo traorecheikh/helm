@@ -63,7 +63,8 @@ object VulnsApi {
         "vulns/autofix",
         buildJsonObject { put("platform", s.platform); put("kind", s.kind); put("id", s.id); put("enabled", on); put("allowStateful", stateful) },
     )
-    suspend fun redeploy(s: VulnService) {
-        if (s.platform == "dokploy") Dokploy.act(s.kind, s.id, "redeploy") else Net.call("GET", "coolify/deploy", listOf("uuid" to s.id), null)
-    }
+    suspend fun redeploy(image: String): RedeployAsked = apiPost("vulns/redeploy", buildJsonObject { put("target", image) })
+    suspend fun fixHost(): RedeployAsked = apiPost("vulns/fix-host", buildJsonObject {})
 }
+
+@Serializable data class RedeployAsked(val message: String = "", val messageFr: String? = null)

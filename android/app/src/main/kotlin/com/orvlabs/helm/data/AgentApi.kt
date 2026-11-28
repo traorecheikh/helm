@@ -1,9 +1,10 @@
 package com.orvlabs.helm.data
 
 import android.os.Build
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -107,10 +108,43 @@ object Agent {
         }
     }.getOrNull()
 
-    private fun lines(flow: Flow<SseEvent>): Flow<LogLine> = flow
-        .filter { it.type == "line" }
-        .map { AppJson.decodeFromString<LogLine>(it.data) }
+    // Reconnects after a drop. Each reconnect replays: the whole file for a deployment, the last `tail` lines for a container.
+    private fun lines(path: String, query: List<Pair<String, String>>, replaysFile: Boolean): Flow<LogLine> = flow {
+        var delivered = 0
+        var lastT = ""
+        val atLastT = HashSet<String>()
+        var failures = 0
+        while (true) {
+            var replayed = 0
+            var fresh = false
+            var ended = false
+            val opened = SystemClock.elapsedRealtime()
+            val error = try {
+                Net.sse(path, query).collect { e ->
+                    if (e.type == "end") ended = true
+                    if (e.type != "line") return@collect
+                    replayed++
+                    val l = runCatching { AppJson.decodeFromString<LogLine>(e.data) }.getOrNull() ?: return@collect
+                    val isNew = if (replaysFile) replayed > delivered else l.t > lastT || (l.t == lastT && l.line !in atLastT)
+                    if (!isNew) return@collect
+                    if (l.t != lastT) { lastT = l.t; atLastT.clear() }
+                    atLastT += l.line
+                    delivered = maxOf(delivered, replayed)
+                    fresh = true
+                    emit(l)
+                }
+                null
+            } catch (e: ApiError) {
+                if (!e.transient && e.kind != ApiError.Kind.Server) throw e
+                e
+            }
+            if (ended) return@flow
+            if (fresh || SystemClock.elapsedRealtime() - opened > 30_000) failures = 0
+            if (++failures > 5) { if (error != null) throw error; return@flow }
+            delay(1000L shl (failures - 1))
+        }
+    }
 
-    fun containerLogs(name: String, tail: Int = 200) = lines(Net.sse("logs/container/$name", listOf("tail" to tail.toString())))
-    fun deploymentLogs(logPath: String) = lines(Net.sse("logs/deployment", listOf("path" to logPath)))
+    fun containerLogs(name: String, tail: Int = 200) = lines("logs/container/$name", listOf("tail" to tail.toString()), replaysFile = false)
+    fun deploymentLogs(logPath: String) = lines("logs/deployment", listOf("path" to logPath), replaysFile = true)
 }

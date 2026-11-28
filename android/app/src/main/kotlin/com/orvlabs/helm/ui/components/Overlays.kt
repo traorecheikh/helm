@@ -139,15 +139,18 @@ fun SlideToAct(label: String, onDone: () -> Unit, modifier: Modifier = Modifier,
 }
 
 @Composable
-fun HoldButton(label: String, holdMs: Int, onConfirm: () -> Unit) {
+fun HoldButton(label: String, holdMs: Int, busy: Boolean = false, onConfirm: () -> Unit) {
     val c = H.c
     val scope = rememberCoroutineScope()
     var p by remember { mutableFloatStateOf(0f) }
     val confirm by rememberUpdatedState(onConfirm)
     Box(
-        Modifier.fillMaxWidth().height(60.dp).clip(CircleShape).border(1.5.dp, c.bad, CircleShape)
-            .semantics(mergeDescendants = true) { role = Role.Button; onClick(label) { confirm(); true } }
-            .pointerInput(Unit) {
+        Modifier.fillMaxWidth().height(60.dp).clip(CircleShape)
+            .border(1.5.dp, if (busy) c.line else c.bad, CircleShape)
+            .alpha(if (busy) 0.5f else 1f)
+            .semantics(mergeDescendants = true) { role = Role.Button; if (!busy) onClick(label) { confirm(); true } }
+            .pointerInput(busy) {
+                if (busy) return@pointerInput
                 detectTapGestures(onPress = {
                     Haptics.fire(Feel.Progress, 0f)
                     val job: Job = scope.launch {
@@ -170,7 +173,10 @@ fun HoldButton(label: String, holdMs: Int, onConfirm: () -> Unit) {
         Alignment.Center,
     ) {
         Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(p).background(c.bad.copy(alpha = 0.16f)))
-        Txt(label, Modifier.padding(horizontal = 24.dp), weight = 600, color = c.bad, maxLines = 1)
+        Row(Modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            if (busy) Box(Modifier.size(8.dp).background(c.bad, CircleShape))
+            Txt(label, weight = 600, color = c.bad, maxLines = 1)
+        }
     }
 }
 
@@ -206,7 +212,7 @@ fun ConfirmSheet(
         Sub(body, Modifier.padding(top = 8.dp), size = 14)
         extra?.invoke()
         Box(Modifier.height(20.dp))
-        HoldButton(holdLabel, holdMs, onConfirm)
+        HoldButton(holdLabel, holdMs, onConfirm = onConfirm)
         Box(Modifier.height(8.dp))
         Btn(tr(R.string.cancel), onDismiss)
     }

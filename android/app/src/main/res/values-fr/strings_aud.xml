@@ -20,7 +20,15 @@
     <string name="aud_host">Serveur</string>
     <string name="aud_patch">Corriger le serveur</string>
     <string name="aud_patch_hold">Maintenir pour corriger</string>
+    <plurals name="aud_patch_what">
+        <item quantity="one">Met à jour %d paquet corrigeable sur le serveur. Les services continuent de tourner ; un redémarrage peut être nécessaire.</item>
+        <item quantity="many">Met à jour %d paquets corrigeables sur le serveur. Les services continuent de tourner ; un redémarrage peut être nécessaire.</item>
+        <item quantity="other">Met à jour %d paquets corrigeables sur le serveur. Les services continuent de tourner ; un redémarrage peut être nécessaire.</item>
+    </plurals>
     <string name="aud_redeploy_hold">Maintenir pour redéployer</string>
+    <string name="aud_redeploy_what">Relance le service sur la même image. Utile seulement si une image plus récente a été publiée ; relance une analyse ensuite pour vérifier.</string>
+    <string name="aud_fixable_count">%1$d/%2$d corrigeables</string>
+    <string name="aud_no_fix">Pas encore de correctif</string>
     <string name="aud_auto">Correction auto</string>
     <string name="aud_auto_hold">Maintenir pour activer</string>
     <string name="aud_auto_hold_data">Maintenir : garde des données</string>

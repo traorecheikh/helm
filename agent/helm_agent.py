@@ -162,9 +162,9 @@ def alert_once(service, kind):
 
 def clear_alerts(con, service, quiet_since):
     prefix = f"alert:{service}:"
-    if con.execute("SELECT 1 FROM notices WHERE substr(key, 1, length(?1)) = ?1 AND at > ?2", (prefix, quiet_since)).fetchone():
+    if con.execute("SELECT 1 FROM notices WHERE substr(key, 1, length(?)) = ? AND at > ?", (prefix, prefix, quiet_since)).fetchone():
         return False
-    return con.execute("DELETE FROM notices WHERE substr(key, 1, length(?1)) = ?1", (prefix,)).rowcount > 0
+    return con.execute("DELETE FROM notices WHERE substr(key, 1, length(?)) = ?", (prefix, prefix)).rowcount > 0
 
 
 def run(*cmd, timeout=20):
@@ -1689,6 +1689,7 @@ REQUIRED = "/var/run/reboot-required"
 AGENT_BIN = "/usr/local/bin/helm-agent"
 ENV_FILE = "/etc/helm-agent/env"
 UPDATES_FLAG = f"{STATE}/updates.running"
+DEB_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,99}")
 SCANNER = re.compile(r"(?i)/\.env|/\.git|wp-|xmlrpc|\.php|cgi-bin|actuator|server-status|phpmyadmin|boaform|HNAP1|/owa/|\.aws|\.ssh")
 SKIP_REASONS = {
     "not_required": ("The update no longer needs a restart", "La mise à jour ne demande plus de redémarrage"),
@@ -2119,14 +2120,15 @@ def updates_center():
             "unattended": unattended_status(), **needrestart_status()}
 
 
-def updates_job():
+def updates_job(packages=None):
     try:
         pending = apt_pending()[0]
-        count = sum(1 for p in pending if p["group"] != "held")
+        count = len(packages) if packages else sum(1 for p in pending if p["group"] != "held")
         open(UPDATES_FLAG, "w").close()
         publish("system", ev("updates_started", "Updating the server", f"Installing {count} updates", "Mise à jour du serveur", f"Installation de {count} mises à jour", count=count))
         env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "l"}
-        proc = subprocess.run(["apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "-o", "DPkg::Lock::Timeout=300", "upgrade"],
+        command = ["install", "--only-upgrade", *packages] if packages else ["upgrade"]
+        proc = subprocess.run(["apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "-o", "DPkg::Lock::Timeout=300", *command],
                               capture_output=True, text=True, errors="replace", env=env, timeout=3600)
         if proc.returncode:
             tail = (proc.stderr.strip().splitlines() or ["apt-get failed"])[-1][:200]
@@ -2156,12 +2158,23 @@ def updates_job():
         threading.Thread(target=audit_run, args=("host_patch",), kwargs={"host_only": True}, daemon=True).start()
 
 
-def updates_install():
+def updates_install(packages=None):
+    if reboot_busy(False):
+        raise ValueError("A deployment or update is running, try again after it finishes")
     with lock:
         if updates_running.is_set():
             raise ValueError("Updates are already running")
         updates_running.set()
-    threading.Thread(target=updates_job, daemon=True).start()
+    threading.Thread(target=updates_job, args=(packages,), daemon=True).start()
+
+
+def vuln_fix_host():
+    host = next((t for t in load_json("audit.json", {}).get("targets", []) if t.get("kind") == "host"), {})
+    packages = sorted({f["package"] for f in host.get("findings", []) if f.get("fixable") and DEB_PACKAGE.fullmatch(f.get("package", ""))})
+    if not packages:
+        raise ValueError("Nothing to fix")
+    updates_install(packages)
+    return packages
 
 
 def schedule_timer(at, kind, final=False):
@@ -2664,6 +2677,32 @@ def wait_healthy(svc, host, before):
     return False, cause
 
 
+def redeploy(svc):
+    if svc["platform"] == "dokploy":
+        return dokploy("POST", f"{svc['kind']}.redeploy", "", json.dumps({f"{svc['kind']}Id": svc["id"]}).encode())[0], None
+    code, body = coolify("GET", "deploy", urlencode({"uuid": svc["id"]}), b"")
+    try:
+        return code, next((d.get("deployment_uuid") for d in json.loads(body).get("deployments", []) if re.fullmatch(COOLIFY_ID, str(d.get("deployment_uuid", "")))), None)
+    except (ValueError, AttributeError):
+        return code, None
+
+
+def vuln_redeploy(ref):
+    if not isinstance(ref, str) or not 0 < len(ref) <= 300:
+        raise ValueError("Send the image target to redeploy")
+    if reboot_busy(False):
+        raise ValueError("A deployment or update is running, try again after it finishes")
+    owners = service_owners()
+    svc = next((o for c in running_containers() if c.get("Config", {}).get("Image") == ref and (o := owner_of(c, *owners))), None)
+    if svc is None:
+        raise ValueError("No owning service found, cannot redeploy")
+    if svc["kind"] not in AUTOFIX_KINDS[svc["platform"]]:
+        raise ValueError("Only applications and compose services can be redeployed")
+    if redeploy(svc)[0] >= 300:
+        raise ValueError("The platform refused the redeploy")
+    return svc
+
+
 def autofix_one(key, svc, critical, now):
     autofix_save(key, lastAttempt=int(now), last={"at": int(now), "result": "running"})
     audit("agent", "autofix_redeploy", f"{key} {','.join(critical[:5])}", "local")
@@ -2675,15 +2714,8 @@ def autofix_one(key, svc, critical, now):
         code, body = dokploy("GET", "deployment.all", urlencode({"applicationId": svc["id"]}), b"")
         good = [d for d in (json.loads(body) if code == 200 else []) if isinstance(d, dict) and d.get("status") == "done" and d.get("rollbackId") and d.get("createdAt")]
         rollback_id = max(good, key=lambda d: iso_time(d["createdAt"]))["rollbackId"] if good else None
-    started, handle = time.time(), None
-    if svc["platform"] == "dokploy":
-        code, body = dokploy("POST", f"{svc['kind']}.redeploy", "", json.dumps({f"{svc['kind']}Id": svc["id"]}).encode())
-    else:
-        code, body = coolify("GET", "deploy", urlencode({"uuid": svc["id"]}), b"")
-        try:
-            handle = next((d.get("deployment_uuid") for d in json.loads(body).get("deployments", []) if re.fullmatch(COOLIFY_ID, str(d.get("deployment_uuid", "")))), None)
-        except (ValueError, AttributeError):
-            handle = None
+    started = time.time()
+    code, handle = redeploy(svc)
     state = "refused" if code >= 300 else "pending"
     while state == "pending" and time.time() < started + AUTOFIX_DEPLOY_TIMEOUT:
         time.sleep(AUTOFIX_POLL)
@@ -3666,6 +3698,18 @@ def extra_routes(method, path, qs, body, owner, name, ip):
             audit_start()
             audit(name, "vuln_scan_start", "", ip)
             return 202, {"started": True}
+        if path == "/vulns/redeploy":
+            owner_only(owner)
+            svc = vuln_redeploy(data.get("target"))
+            audit(name, "vuln_redeploy", f"{svc_key(svc)} {data['target'][:200]}", ip)
+            return 202, {"requested": True, "service": svc, "message": "Redeploy requested, check afterwards that the CVE count went down",
+                         "messageFr": "Redéploiement demandé, vérifie après coup que les CVE ont baissé"}
+        if path == "/vulns/fix-host":
+            owner_only(owner)
+            packages = vuln_fix_host()
+            audit(name, "vuln_fix_host", " ".join(packages)[:200], ip)
+            return 202, {"started": True, "packages": packages, "message": "Update of these packages requested, check afterwards that the CVE count went down",
+                         "messageFr": "Mise à jour de ces paquets demandée, vérifie après coup que les CVE ont baissé"}
         if path == "/updates/install":
             owner_only(owner)
             updates_install()
@@ -3787,6 +3831,11 @@ FR_ERRORS = {
     "Send enabled and allowStateful as true or false": "Envoyez enabled et allowStateful à true ou false",
     "Unknown service": "Service inconnu",
     "Databases are never fixed automatically": "Les bases de données ne sont jamais corrigées automatiquement",
+    "Send the image target to redeploy": "Envoyez la cible d’image à redéployer",
+    "No owning service found, cannot redeploy": "Aucun service propriétaire trouvé, impossible de redéployer",
+    "Only applications and compose services can be redeployed": "Seules les applications et les services compose peuvent être redéployés",
+    "The platform refused the redeploy": "La plateforme a refusé le redéploiement",
+    "Nothing to fix": "Rien à corriger",
 }
 FR_PREFIXES = {
     "These fields cannot be changed from the app: ": "Ces champs ne peuvent pas être modifiés depuis l’app : ",

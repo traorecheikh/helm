@@ -12,6 +12,7 @@ serialization = "1.13.0"
 coroutines = "1.11.0"
 unstyled = "2.10.2"
 phosphor = "1.0.0"
+reorderable = "3.1.0"
 coreKtx = "1.19.1"
 glance = "1.2.0"
 work = "2.12.0"
@@ -46,6 +47,7 @@ protolayout = { module = "androidx.wear.protolayout:protolayout", version.ref = 
 protolayout-expression = { module = "androidx.wear.protolayout:protolayout-expression", version.ref = "protolayout" }
 wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "wearable" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 phosphor = { module = "com.adamglin:phosphor-icon", version.ref = "phosphor" }
 genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "genaiPrompt" }
 

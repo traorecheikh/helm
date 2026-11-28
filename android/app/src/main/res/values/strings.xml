@@ -9,7 +9,6 @@
     <string name="n60_days_service_by_service">60 days, service by service</string>
     <string name="a_branch_name_uses_letters_digits">Invalid branch name</string>
     <string name="a_build_that_fails_does_not">A build that fails does not replace the version that is already running.</string>
-    <string name="accept">Accept</string>
     <string name="access_key">Access key</string>
     <string name="actions">Actions</string>
     <string name="actions_come_back_when_you_are">Actions come back when you are online. Alerts still reach you as notifications.</string>
@@ -546,7 +545,7 @@
     <string name="world_map_most_active">"World map. Most active: "</string>
     <string name="world_map_no_attack_in_the">World map. No attack in the last 24 hours.</string>
     <string name="you_will_need_the_address_of">You will need the address of your Helm agent and access to the server</string>
-    <string name="your_dokploy_nin_your_pocket">Your Dokploy,\nin your pocket</string>
+    <string name="your_dokploy_nin_your_pocket">Your server,\nin your pocket</string>
     <string name="your_phone_and_paired_phones_stay">Your phone and paired phones stay connected, whatever you block.</string>
     <string name="your_phone_every_paired_phone_and">Your phone, every paired phone and Senegal always stay connected, so you cannot lock yourself out.</string>
     <string name="your_phone_is_online_but_the">Your phone is online, but the server did not respond. The last numbers we saw at %1$s: memory %2$s%%, disk %3$s%%.</string>

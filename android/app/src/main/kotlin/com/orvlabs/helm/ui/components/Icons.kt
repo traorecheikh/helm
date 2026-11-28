@@ -18,6 +18,9 @@ import com.adamglin.phosphoricons.fill.ShieldCheck as FillShieldCheck
 import com.adamglin.phosphoricons.fill.SquaresFour as FillSquaresFour
 import com.adamglin.phosphoricons.fill.WarningCircle as FillWarningCircle
 import com.adamglin.phosphoricons.duotone.ArrowUpRight
+import com.adamglin.phosphoricons.duotone.ArrowUp
+import com.adamglin.phosphoricons.duotone.ArrowDown
+import com.adamglin.phosphoricons.duotone.DotsSixVertical
 import com.adamglin.phosphoricons.duotone.ArrowsClockwise
 import com.adamglin.phosphoricons.duotone.Bell
 import com.adamglin.phosphoricons.duotone.Broom
@@ -102,4 +105,7 @@ object Ph {
     val Search: ImageVector get() = PhosphorIcons.Bold.BoldMagnifyingGlass
     val Back: ImageVector get() = PhosphorIcons.Bold.BoldCaretLeft
     val Go: ImageVector get() = PhosphorIcons.Bold.BoldArrowRight
+    val Up: ImageVector get() = PhosphorIcons.Duotone.ArrowUp
+    val Down: ImageVector get() = PhosphorIcons.Duotone.ArrowDown
+    val Grip: ImageVector get() = PhosphorIcons.Duotone.DotsSixVertical
 }

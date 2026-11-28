@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.runInterruptible
@@ -236,14 +237,15 @@ object Net {
     }
 
     private fun realSse(url: String, path: String, query: List<Pair<String, String>>): Flow<SseEvent> = callbackFlow {
-        val req = request(url, path, query).header(tr(R.string.accept), "text/event-stream").build()
+        val req = request(url, path, query).build()
+        // trySend drops events once the 64-slot buffer is full, which a 200-line log tail always overflows.
         val source = EventSources.createFactory(streaming).newEventSource(req, object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
-                trySend(SseEvent("open", ""))
+                trySendBlocking(SseEvent("open", ""))
             }
 
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                trySend(SseEvent(type ?: "message", data))
+                trySendBlocking(SseEvent(type ?: "message", data))
             }
 
             override fun onClosed(eventSource: EventSource) {

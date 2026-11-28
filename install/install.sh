@@ -192,6 +192,68 @@ EOF
   act systemctl restart fail2ban
 }
 
+# The agent's slow mode and origin lock load these files; both start off.
+setup_perimeter() {
+  p=/etc/perimeter
+  if [ -f "$p/web-limit.nft" ] && [ -f "$p/origin-lock.nft" ]; then say "kept: $p/web-limit.nft $p/origin-lock.nft"; return 0; fi
+  if [ "$DRY" = 1 ]; then say "would write $p/cloudflare.txt, web-limit.nft (slow mode, off) and origin-lock.nft (off)"; return 0; fi
+  TMP=${TMP:-$(mktemp -d)}
+  if [ ! -f "$p/cloudflare.txt" ]; then
+    if ! { curl -fsS --proto '=https' --tlsv1.2 -m 30 https://www.cloudflare.com/ips-v4 && echo \
+      && curl -fsS --proto '=https' --tlsv1.2 -m 30 https://www.cloudflare.com/ips-v6 && echo; } >"$TMP/cf.raw" 2>/dev/null; then
+      warn "perimeter: Cloudflare ranges download failed, slow mode and origin lock stay unavailable"; return 0
+    fi
+    grep -v '^$' "$TMP/cf.raw" >"$TMP/cf" || true
+    if grep -Evq '^[0-9a-fA-F.:]+/[0-9]+$' "$TMP/cf" || ! grep -qv : "$TMP/cf" || ! grep -q : "$TMP/cf"; then
+      warn "perimeter: unexpected Cloudflare ranges, nothing written"; return 0
+    fi
+  else
+    cp "$p/cloudflare.txt" "$TMP/cf"
+  fi
+  owner=$(sed -n 's/^ignoreip *=//p' "$JAIL" 2>/dev/null | head -n 1 | tr ',' ' ' | tr -s ' ' '\n' | grep -E '^[0-9a-fA-F.:]+(/[0-9]+)?$' || true)
+  { grep -E '^[0-9a-fA-F.:]+/[0-9]+$' "$TMP/cf"; printf '%s\n' 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 ::1 "$owner"; } | grep -v '^$' >"$TMP/allow"
+  allow4=$(grep -v : "$TMP/allow" | paste -sd, - | sed 's/,/, /g')
+  allow6=$(grep : "$TMP/allow" | paste -sd, - | sed 's/,/, /g')
+  cat >"$TMP/web-limit.nft" <<EOF
+table inet web-limit
+delete table inet web-limit
+table inet web-limit {
+  set allow4 { type ipv4_addr; flags interval; auto-merge; elements = { $allow4 } }
+  set flood4 { type ipv4_addr; size 65536; flags dynamic,timeout; timeout 1m; }
+  chain low_trust {
+    tcp dport { 80, 443 } ct state new ip saddr != @allow4 update @flood4 { ip saddr limit rate over 2/second burst 30 packets } drop
+  }
+  chain input { type filter hook input priority filter - 2; policy accept; iif lo accept; jump low_trust; }
+  chain forward { type filter hook forward priority filter - 2; policy accept; ct status dnat jump low_trust; }
+}
+EOF
+  # 443 only, tcp and QUIC: port 80 stays open for Let's Encrypt http-01 renewals.
+  cat >"$TMP/origin-lock.nft" <<EOF
+table inet origin-lock
+delete table inet origin-lock
+table inet origin-lock {
+  set allow4 { type ipv4_addr; flags interval; auto-merge; elements = { $allow4 } }
+  set allow6 { type ipv6_addr; flags interval; auto-merge; elements = { $allow6 } }
+  chain gate {
+    meta l4proto { tcp, udp } th dport 443 ct state new ip saddr != @allow4 drop
+    meta l4proto { tcp, udp } th dport 443 ct state new ip6 saddr != @allow6 drop
+  }
+  chain input { type filter hook input priority filter - 3; policy accept; iif lo accept; jump gate; }
+  chain forward { type filter hook forward priority filter - 3; policy accept; ct status dnat jump gate; }
+}
+EOF
+  for f in web-limit origin-lock; do nft -c -f "$TMP/$f.nft" || die "$f.nft rejected by nft"; done
+  [ -d "$p" ] || mark perimeter=created
+  install -d -m 755 "$p"
+  [ -f "$p/cloudflare.txt" ] || put 644 "$p/cloudflare.txt" <"$TMP/cf"
+  if [ -f "$p/web-limit.nft" ]; then say "kept: $p/web-limit.nft"; else
+    put 644 "$p/web-limit.nft" <"$TMP/web-limit.nft"
+    : >"$p/web-limit.off"
+  fi
+  if [ -f "$p/origin-lock.nft" ]; then say "kept: $p/origin-lock.nft"; else put 644 "$p/origin-lock.nft" <"$TMP/origin-lock.nft"; fi
+  say "perimeter: slow mode and origin lock are off, the owner turns them on from the app"
+}
+
 setup_patching() {
   set --
   for p in unattended-upgrades needrestart; do dpkg -s "$p" >/dev/null 2>&1 || set -- "$@" "$p"; done
@@ -471,6 +533,10 @@ uninstall() {
   if have nft; then
     for t in helm-agent helm-guard helm-geo helm-ssh helm-panic; do act nft delete table inet "$t" 2>/dev/null || true; done
   fi
+  if grep -qsx perimeter=created "$MARK"; then
+    for t in web-limit origin-lock; do act nft delete table inet "$t" 2>/dev/null || true; done
+    act rm -rf /etc/perimeter
+  fi
   route=$(sed -n 's/^route=//p' "$MARK" 2>/dev/null || true)
   [ -z "$route" ] || ! ask "Remove Traefik route $route?" || act rm -f "$route"
   if grep -qsx caddy_conf=1 "$MARK"; then
@@ -534,6 +600,7 @@ install_agent
 write_env
 [ -f "$DATA/reboot.json" ] || printf '{"autoReboot": false}\n' | put 600 "$DATA/reboot.json"
 setup_fail2ban
+setup_perimeter
 setup_crowdsec
 setup_patching
 setup_trivy

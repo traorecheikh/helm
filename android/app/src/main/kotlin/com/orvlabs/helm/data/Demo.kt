@@ -197,6 +197,7 @@ object Demo {
             line(l, if (pace > 0) 0 else (shown.size - i).toLong())
         }
         if (building) awaitCancellation()
+        emit(SseEvent("end", ""))
     }
 
     private suspend fun kotlinx.coroutines.flow.FlowCollector<SseEvent>.containerLog(tail: Int) {

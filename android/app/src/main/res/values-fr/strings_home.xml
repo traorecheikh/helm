@@ -15,4 +15,7 @@
     </plurals>
     <string name="home_watch">À surveiller</string>
     <string name="home_update">Helm %1$s disponible</string>
+    <string name="home_customize">Personnaliser</string>
+    <string name="home_move_up">Monter %1$s</string>
+    <string name="home_move_down">Descendre %1$s</string>
 </resources>

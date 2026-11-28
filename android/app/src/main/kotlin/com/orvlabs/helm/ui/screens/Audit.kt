@@ -3,6 +3,7 @@ package com.orvlabs.helm.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.orvlabs.helm.R
 import com.orvlabs.helm.data.*
+import com.orvlabs.helm.isFrench
 import com.orvlabs.helm.tr
 import com.orvlabs.helm.trn
 import com.orvlabs.helm.ui.components.*
@@ -116,12 +118,17 @@ internal fun VulnsBody(load: Load<Vulns>) {
     val guard = rememberGuard()
     val scope = rememberCoroutineScope()
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var msgAt by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(setOf<String>()) }
     val owner = Store.config.value?.owner == true
 
-    fun run(label: String, ok: String? = null, block: suspend () -> Unit) = guard(label) {
+    fun run(label: String, at: String, block: suspend () -> String?) = if (busy != null) Unit else guard(label) {
+        busy = at
+        msgAt = at
+        msg = null
         scope.launch {
-            try { block(); msg = ok?.let { it to false }; load.reload(); Haptics.confirmLater() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
+            try { msg = block()?.let { it to false }; load.reload(); Haptics.confirmLater() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true } finally { busy = null }
         }
     }
 
@@ -141,8 +148,8 @@ internal fun VulnsBody(load: Load<Vulns>) {
         K(tr(R.string.aud_trend), Modifier.padding(top = 12.dp))
         Box(Modifier.padding(top = 8.dp)) { Trend(v.history) }
     }
-    if (owner && !v.running) Btn(tr(R.string.aud_scan), { run(tr(R.string.aud_scan), tr(R.string.aud_scan_started)) { VulnsApi.scan() } }, Modifier.padding(top = 14.dp), BtnStyle.Ink, icon = Ph.Refresh)
-    Result(msg)
+    if (owner && !v.running) Btn(tr(R.string.aud_scan), { run(tr(R.string.aud_scan), "") { VulnsApi.scan(); tr(R.string.aud_scan_started) } }, Modifier.padding(top = 14.dp), BtnStyle.Ink, icon = Ph.Refresh)
+    if (msgAt == "") Result(msg)
 
     val targets = v.targets.filter { it.counts.critical + it.counts.high > 0 || it.error != null }.sortedWith(compareBy({ -it.counts.critical }, { -it.counts.high }))
     if (v.at != null && targets.isEmpty()) Empty(tr(R.string.aud_none))
@@ -152,36 +159,58 @@ internal fun VulnsBody(load: Load<Vulns>) {
         SrvRow(
             title, Modifier.padding(top = 8.dp), sub = if (t.kind == "host") null else t.target, subLines = 1,
             left = { Mk(if (t.error != null) Tone.Ring else if (t.counts.critical > 0) Tone.Signal else Tone.Warn) },
-            right = { Pill("${t.fixable.critical + t.fixable.high}/${t.counts.critical + t.counts.high}", if (t.fixable.critical > 0) Tone.Signal else Tone.Warn) },
+            right = { Pill(tr(R.string.aud_fixable_count, t.fixable.critical + t.fixable.high, t.counts.critical + t.counts.high), if (t.fixable.critical > 0) Tone.Signal else Tone.Warn) },
             onClick = { open = if (id in open) open - id else open + id },
         )
-        if (id in open) TargetBody(t, v.autofix.firstOrNull { it.key == t.service?.key }, owner) { label, ok, block -> run(label, ok, block) }
+        if (id !in open) return@forEach
+        TargetBody(t, v.autofix.firstOrNull { it.key == t.service?.key }, owner, busy == id) { label, block -> run(label, id, block) }
+        if (msgAt == id) Result(msg)
     }
 }
 
 @Composable
-private fun TargetBody(t: VulnTarget, fix: Autofix?, owner: Boolean, run: (String, String?, suspend () -> Unit) -> Unit) {
+private fun TargetBody(t: VulnTarget, fix: Autofix?, owner: Boolean, busy: Boolean, run: (String, suspend () -> String?) -> Unit) {
     val c = H.c
     t.error?.let { ErrorLine(it, Modifier.padding(bottom = 6.dp)) }
-    t.findings.forEach { f ->
-        SrvRow(
-            f.pkg, Modifier.padding(start = 12.dp), mono = true, titleSize = 13, sub = "${f.id} · ${f.installed}" + (f.fixed?.let { " → $it" } ?: ""), subLines = 2,
-            left = { Pill(if (f.severity == "critical") "C" else "H", if (f.severity == "critical") Tone.Signal else Tone.Warn) },
-            right = { if (f.fixable) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Mk(Tone.Ok); RightText(tr(R.string.aud_fix)) } },
-        )
+    Column(Modifier.padding(start = 12.dp)) {
+        t.findings.forEach { f ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Pill(if (f.severity == "critical") "C" else "H", if (f.severity == "critical") Tone.Signal else Tone.Warn)
+                Column(Modifier.weight(1f)) {
+                    Txt(f.pkg, size = 14, weight = 600, mono = true, maxLines = 1)
+                    Sub(f.id + " · " + f.installed + (f.fixed?.let { " → $it" } ?: ""), maxLines = 2)
+                }
+                if (!f.fixable) RightText(tr(R.string.aud_no_fix), c.faint)
+            }
+        }
     }
     if (!owner) return
-    if (t.kind == "host") return Box(Modifier.padding(top = 8.dp)) { HoldButton(tr(R.string.aud_patch_hold), 1200) { run(tr(R.string.aud_patch), null) { Ops.installUpdates() } } }
+    if (t.kind == "host") {
+        if (t.fixable.critical + t.fixable.high == 0) return
+        val n = t.findings.filter { it.fixable }.map { it.pkg }.distinct().size
+        Column(Modifier.padding(top = 12.dp)) {
+            Sub(trn(R.plurals.aud_patch_what, n), Modifier.padding(bottom = 8.dp), size = 13, color = c.muted)
+            HoldButton(tr(R.string.aud_patch_hold), 1200, busy) {
+                run(tr(R.string.aud_patch)) { VulnsApi.fixHost().let { r -> (if (isFrench) r.messageFr else null) ?: r.message } }
+            }
+        }
+        return
+    }
     val s = t.service ?: return
     if (t.database) return Stat(tr(R.string.aud_auto), tr(R.string.aud_db), c.muted)
-    Box(Modifier.padding(top = 8.dp)) { HoldButton(tr(R.string.aud_redeploy_hold), 1200) { run(tr(R.string.redeploy_2), null) { VulnsApi.redeploy(s) } } }
+    Column(Modifier.padding(top = 12.dp)) {
+        Sub(tr(R.string.aud_redeploy_what), Modifier.padding(bottom = 8.dp), size = 13, color = c.muted)
+        HoldButton(tr(R.string.aud_redeploy_hold), 1200, busy) {
+            run(tr(R.string.redeploy_2)) { VulnsApi.redeploy(t.target).let { r -> (if (isFrench) r.messageFr else null) ?: r.message } }
+        }
+    }
     var arming by remember { mutableStateOf(false) }
     ToggleRow(tr(R.string.aud_auto), lastFix(fix?.last), fix?.enabled == true) { on ->
-        if (on) arming = true else run(tr(R.string.aud_auto), null) { VulnsApi.setAutofix(s, false, false) }
+        if (on) arming = true else run(tr(R.string.aud_auto)) { VulnsApi.setAutofix(s, false, false); null }
     }
     if (arming) HoldButton(tr(if (t.stateful) R.string.aud_auto_hold_data else R.string.aud_auto_hold), 1500) {
         arming = false
-        run(tr(R.string.aud_auto), null) { VulnsApi.setAutofix(s, true, t.stateful) }
+        run(tr(R.string.aud_auto)) { VulnsApi.setAutofix(s, true, t.stateful); null }
     }
 }
 

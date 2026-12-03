@@ -71,7 +71,10 @@ object TriageStore {
                 file.parentFile?.mkdirs()
                 val tmp = File(file.path + ".tmp")
                 tmp.writeText(AppJson.encodeToString(TriageState.serializer(), model.state()))
-                tmp.renameTo(file)
+                java.nio.file.Files.move(
+                    tmp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                )
             }
         }
     }

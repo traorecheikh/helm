@@ -124,7 +124,12 @@ class Baselines(private val zone: ZoneId = ZoneId.systemDefault()) {
                 o.write(s.next)
             }
         }
-        tmp.renameTo(file)
+        // renameTo returns false instead of replacing an existing file on some filesystems, which kept the old
+        // baseline and left the new one in .tmp. Files.move replaces it atomically, and fails loudly if it can't.
+        java.nio.file.Files.move(
+            tmp.toPath(), file.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+        )
     }
 
     fun read(file: File) {

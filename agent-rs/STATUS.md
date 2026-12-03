@@ -249,9 +249,9 @@ with a `default` response.
   installed by Helm and were not tested. If one writes outside `ReadWritePaths` on a real server,
   `journalctl -u helm-agent` shows `Read-only file system`; add its path with a `-` prefix in a drop-in
   (`/etc/systemd/system/helm-agent.service.d/override.conf`).
-* The Android changes (server-unreachable alert, battery-optimisation request) have not been compiled: this
-  Windows machine has no Android SDK. Run `./gradlew :app:assembleDebug :app:testDebugUnitTest` on a machine
-  that has one before the next APK. The v3.0.0 release ships the 2.2 APK.
+* The Android changes (server-unreachable alert, battery-optimisation request, atomic save of the ML baselines)
+  build and pass their unit tests, but no signed APK has been released with them yet: the v3.0.0 release ships
+  the 2.2 APK. Bump `versionName`/`versionCode` and run `helm-release.sh` to ship them.
 * Servers on the 2.x (Python) agent upgrade by running `install.sh` once: the 2.x auto-update script cannot
   install the binary release (it finds no `HELM_SHA256` and stops without changing anything).
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
@@ -269,7 +269,7 @@ with a `default` response.
 | Public one-liner on a Debian 12 arm64 VM (`qemu-system-aarch64`, kernel 6.1) | rc 0, aarch64 ELF installed, 3.0.0 active, 0 restarts, `helm.db` 0600 |
 | Host operations under `ProtectSystem=strict`, x86_64 and arm64 (pair, then ban/unban in nftables, lockdown on/off, reboot timer schedule/cancel, settings, notes, 17 read routes) | 32/32 on each; no `Read-only`, `Permission denied` or `Operation not permitted` in the journal |
 | Generated Kotlin client (`clients/kotlin`), Gradle 9.9 / JDK 21 | compiles (457 classes) |
-| Android app | not built: no Android SDK on this machine (see What remains) |
+| Android app, AGP 9.5.1 / SDK 37 / JDK 21 (`:app:assembleDebug :app:testDebugUnitTest`) | builds; 50/50 unit tests in 8 suites. One test failed first: `File.renameTo` does not replace an existing file on Windows, so the ML baseline save was lost silently; `Anomaly.kt` and `Triage.kt` now use an atomic `Files.move` |
 
 ## Installer (done)
 

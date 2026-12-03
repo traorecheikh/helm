@@ -57,49 +57,54 @@ class WatchService : LifecycleService() {
         var backoff = 2_000L
         val nm = getSystemService(NotificationManager::class.java)
         var downSince = 0L
-        while (true) {
-            try {
-                Agent.events(server).collect { raw ->
-                    if (downSince != 0L) {
-                        downSince = 0L
-                        Notifier.outage(this, server.id, if (multi) server.name else null, false, 0)
+        try {
+            while (true) {
+                try {
+                    Agent.events(server).collect { raw ->
+                        if (downSince != 0L) {
+                            downSince = 0L
+                            Notifier.outage(this, server.id, if (multi) server.name else null, false, 0)
+                        }
+                        if (raw.type == "open") {
+                            backoff = 2_000L
+                            Tracker.lockdown(this)
+                            nm.notify(ID, Notifier.watching(this))
+                            return@collect
+                        }
+                        val e = Agent.decodeEvent(raw) ?: return@collect
+                        if ("${server.id}:${e.id}" in seen) return@collect
+                        seen.addLast("${server.id}:${e.id}")
+                        if (seen.size > 200) seen.removeFirst()
+                        SummaryWorker.refreshNow(this)
+                        Live.events.tryEmit(e)
+                        if (e.kind == "panic_on" || e.kind == "panic_off") Tracker.lockdown(this)
+                        if (e.kind in setOf("build_error", "deploy") && Tracker.covered(e)) return@collect
+                        if (e.isPairRequest() || Store.config.value?.alerts?.contains(e.alertKey()) == true) Notifier.post(this, e, server.id, if (multi) server.name else null)
                     }
-                    if (raw.type == "open") {
-                        backoff = 2_000L
-                        Tracker.lockdown(this)
-                        nm.notify(ID, Notifier.watching(this))
-                        return@collect
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: ApiError) {
+                    if (e.kind == ApiError.Kind.Auth) {
+                        nm.notify(ID, Notifier.watching(this, tr(R.string.helm_lost_access_to_the_server)))
+                        Notifier.lostAccess(this)
+                        return
                     }
-                    val e = Agent.decodeEvent(raw) ?: return@collect
-                    if ("${server.id}:${e.id}" in seen) return@collect
-                    seen.addLast("${server.id}:${e.id}")
-                    if (seen.size > 200) seen.removeFirst()
-                    SummaryWorker.refreshNow(this)
-                    Live.events.tryEmit(e)
-                    if (e.kind == "panic_on" || e.kind == "panic_off") Tracker.lockdown(this)
-                    if (e.kind in setOf("build_error", "deploy") && Tracker.covered(e)) return@collect
-                    if (e.isPairRequest() || Store.config.value?.alerts?.contains(e.alertKey()) == true) Notifier.post(this, e, server.id, if (multi) server.name else null)
+                    // Only a server that stopped answering counts: Offline means this phone lost its own network.
+                    // 502/503/504 is the proxy answering for a backend that is gone, which is the same outage.
+                    val serverDown = e.kind == ApiError.Kind.Unreachable || (e.kind == ApiError.Kind.Server && e.code in 502..504)
+                    if (serverDown && downSince == 0L) downSince = System.currentTimeMillis()
+                    if (serverDown) {
+                        val downFor = (System.currentTimeMillis() - downSince) / 60_000
+                        if (downFor >= OUTAGE_MINUTES) Notifier.outage(this, server.id, if (multi) server.name else null, true, downFor.toInt())
+                    }
+                    nm.notify(ID, Notifier.watching(this, tr(R.string.reconnecting_to_the_server)))
                 }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: ApiError) {
-                if (e.kind == ApiError.Kind.Auth) {
-                    nm.notify(ID, Notifier.watching(this, tr(R.string.helm_lost_access_to_the_server)))
-                    Notifier.lostAccess(this)
-                    return
-                }
-                // Only a server that stopped answering counts: Offline means this phone lost its own network.
-                // 502/503/504 is the proxy answering for a backend that is gone, which is the same outage.
-                val serverDown = e.kind == ApiError.Kind.Unreachable || (e.kind == ApiError.Kind.Server && e.code in 502..504)
-                if (serverDown && downSince == 0L) downSince = System.currentTimeMillis()
-                if (serverDown) {
-                    val downFor = (System.currentTimeMillis() - downSince) / 60_000
-                    if (downFor >= OUTAGE_MINUTES) Notifier.outage(this, server.id, if (multi) server.name else null, true, downFor.toInt())
-                }
-                nm.notify(ID, Notifier.watching(this, tr(R.string.reconnecting_to_the_server)))
+                delay(backoff)
+                backoff = (backoff * 2).coerceAtMost(60_000L)
             }
-            delay(backoff)
-            backoff = (backoff * 2).coerceAtMost(60_000L)
+        } finally {
+            // Removed server or lost access: an ongoing alert cannot be swiped away, so it goes with its watcher.
+            if (downSince != 0L) Notifier.outage(this, server.id, null, false, 0)
         }
     }
 

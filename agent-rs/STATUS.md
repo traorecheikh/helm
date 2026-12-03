@@ -243,18 +243,33 @@ with a `default` response.
 
 ## What remains
 
-* The aarch64 binary is smoke-tested under QEMU (`--check`, `/health`, `/helm/`, clean SIGTERM); the contract
-  suite, the installer tests and the benchmark run on x86_64.
-* The hardened unit runs under systemd in the installer tests (Debian 12 containers: install, start, `/health`,
-  update, rollback, uninstall). Host scripts the agent calls (`/usr/local/sbin/perimeter-ban`, `perimeter-unban`,
-  `stalwart-ban-sync`) are not in those containers: if one writes outside `ReadWritePaths` on a real server,
+* The benchmark ran on x86_64 only. The hermetic installer test suite runs on x86_64 only: under user-mode QEMU,
+  arm64 `nft` and `ip` cannot open netlink sockets, so arm64 is covered by a real VM instead (see Verification).
+* Optional site scripts (`/usr/local/sbin/perimeter-ban`, `perimeter-unban`, `stalwart-ban-sync`) are not
+  installed by Helm and were not tested. If one writes outside `ReadWritePaths` on a real server,
   `journalctl -u helm-agent` shows `Read-only file system`; add its path with a `-` prefix in a drop-in
   (`/etc/systemd/system/helm-agent.service.d/override.conf`).
+* The Android changes (server-unreachable alert, battery-optimisation request) have not been compiled: this
+  Windows machine has no Android SDK. Run `./gradlew :app:assembleDebug :app:testDebugUnitTest` on a machine
+  that has one before the next APK. The v3.0.0 release ships the 2.2 APK.
 * Servers on the 2.x (Python) agent upgrade by running `install.sh` once: the 2.x auto-update script cannot
   install the binary release (it finds no `HELM_SHA256` and stops without changing anything).
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
   save a few MB at some speed cost; not done.
 * The Android app could adopt the generated Kotlin client (`agent-rs/clients/kotlin`); not required.
+
+## Verification (2026-12-03)
+
+| Check | Result |
+|---|---|
+| Contract suite, x86_64 release binary | 535/535 |
+| Contract suite, aarch64 release binary (QEMU user mode) | 535/535 in 19 min |
+| Installer tests, x86_64 | 7/7 modules, 447/447 statements |
+| Public one-liner on Debian 12 x86_64 with systemd | rc 0, 3.0.0 active, `/health` 200, `/helm/` 200, unsigned `/stats` 401 |
+| Public one-liner on a Debian 12 arm64 VM (`qemu-system-aarch64`, kernel 6.1) | rc 0, aarch64 ELF installed, 3.0.0 active, 0 restarts, `helm.db` 0600 |
+| Host operations under `ProtectSystem=strict`, x86_64 and arm64 (pair, then ban/unban in nftables, lockdown on/off, reboot timer schedule/cancel, settings, notes, 17 read routes) | 32/32 on each; no `Read-only`, `Permission denied` or `Operation not permitted` in the journal |
+| Generated Kotlin client (`clients/kotlin`), Gradle 9.9 / JDK 21 | compiles (457 classes) |
+| Android app | not built: no Android SDK on this machine (see What remains) |
 
 ## Installer (done)
 

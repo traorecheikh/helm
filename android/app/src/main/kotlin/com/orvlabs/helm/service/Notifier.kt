@@ -34,7 +34,6 @@ object Notifier {
     private const val OVERNIGHT_ID = 9001
     val LOUD = setOf("service_down", "container_died", "oom", "server_unreachable", "docker_restarted", "reboot_ineffective", "new_login_place", "pair_request", "panic_on", "secret_leak", "vuln_critical", "autofix_failed")
     private const val SUMMARY_ID = 9000
-    private const val OUTAGE_ID = 9006
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -196,26 +195,28 @@ object Notifier {
         )
     }
 
+    // One alert per server: two servers can be down at once, and one coming back must not clear the other's.
     fun outage(ctx: Context, serverId: Int, serverName: String?, down: Boolean, minutesDown: Int) {
         val nm = NotificationManagerCompat.from(ctx)
-        if (!nm.areNotificationsEnabled()) return
-        if (down) {
-            nm.notify(
-                OUTAGE_ID,
-                NotificationCompat.Builder(ctx, OUTAGE).setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle(tr(R.string.server_unreachable))
-                    .setContentText(tr(R.string.server_unreachable_for, serverName ?: Store.config.value?.host.orEmpty(), minutesDown))
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(tr(R.string.server_unreachable_long, minutesDown)))
-                    .setSubText(serverName).setWhen(System.currentTimeMillis()).setShowWhen(true)
-                    .setColor(0xFFBE2323.toInt()).setCategory(NotificationCompat.CATEGORY_ERROR)
-                    .setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                    .setOngoing(true).setOnlyAlertOnce(true)
-                    .setContentIntent(open(ctx, "helm://pulse", OUTAGE_ID))
-                    .build(),
-            )
-        } else {
-            nm.cancel(OUTAGE_ID)
+        val id = "$serverId:outage".hashCode()
+        if (!down) {
+            nm.cancel(id)
+            return
         }
+        if (!nm.areNotificationsEnabled()) return
+        nm.notify(
+            id,
+            NotificationCompat.Builder(ctx, OUTAGE).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(tr(R.string.server_unreachable))
+                .setContentText(tr(R.string.server_unreachable_for, serverName ?: Store.config.value?.host.orEmpty(), minutesDown))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(tr(R.string.server_unreachable_long)))
+                .setSubText(serverName).setWhen(System.currentTimeMillis()).setShowWhen(true)
+                .setColor(0xFFBE2323.toInt()).setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true).setOnlyAlertOnce(true)
+                .setContentIntent(open(ctx, "helm://pulse", id))
+                .build(),
+        )
     }
 
     fun morning(ctx: Context, text: String) {

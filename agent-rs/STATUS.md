@@ -250,8 +250,11 @@ with a `default` response.
   `journalctl -u helm-agent` shows `Read-only file system`; add its path with a `-` prefix in a drop-in
   (`/etc/systemd/system/helm-agent.service.d/override.conf`).
 * The Android changes (server-unreachable alert, battery-optimisation request, atomic save of the ML baselines)
-  build and pass their unit tests, but no signed APK has been released with them yet: the v3.0.0 release ships
-  the 2.2 APK. Bump `versionName`/`versionCode` and run `helm-release.sh` to ship them.
+  shipped in the v2.3 release (APK only, versionCode 5, same signing key as 2.2). The agent stays at v3.0.0.
+* App and agent share one "latest release" channel. The app offers an update when the latest tag is newer than
+  its own `versionName`, and the agent's auto-update installs that tag's tarballs when they are newer than its
+  version. So the next release that carries an agent (3.0.1 or later) must also carry an APK whose
+  `versionName` is at least that tag. Otherwise the app shows an update banner that never goes away.
 * Servers on the 2.x (Python) agent upgrade by running `install.sh` once: the 2.x auto-update script cannot
   install the binary release (it finds no `HELM_SHA256` and stops without changing anything).
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would

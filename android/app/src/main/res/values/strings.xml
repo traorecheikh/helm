@@ -175,6 +175,10 @@
     <string name="failing_more">%1$s and %2$s more failing.</string>
     <string name="failing_one">%1$s failing.</string>
     <string name="failures">Failures</string>
+    <string name="server_unreachable">Server unreachable</string>
+    <string name="server_unreachable_for">%1$s has not answered for %2$d min. The whole site may be down.</string>
+    <string name="server_unreachable_long">Helm cannot reach the agent, so nothing else can be checked either. Open the server or your host panel, and run: systemctl status docker</string>
+    <string name="the_server_stopped_answering_this_fires">The server stopped answering. This fires after 2 minutes without a single successful reply.</string>
     <string name="fingerprint_for_actions">Fingerprint for actions</string>
     <string name="follow_all_logs">Follow all logs</string>
     <string name="for_the_time_you_pick_only">For the time you pick, only Senegal and the allowed IPs can reach the server. Everyone else is blocked, including you if you are abroad.</string>

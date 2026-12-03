@@ -175,6 +175,10 @@
     <string name="failing_more">%1$s et %2$s autres en échec.</string>
     <string name="failing_one">%1$s en échec.</string>
     <string name="failures">Échecs</string>
+    <string name="server_unreachable">Serveur injoignable</string>
+    <string name="server_unreachable_for">%1$s ne répond plus depuis %2$d min. Tout le site est peut-être down.</string>
+    <string name="server_unreachable_long">Helm ne joint plus l\'agent : rien d\'autre ne peut être vérifié non plus. Ouvrez le serveur ou le panneau de votre hébergeur, puis lancez : systemctl status docker</string>
+    <string name="the_server_stopped_answering_this_fires">Le serveur ne répond plus. Se déclenche après 2 minutes sans une seule réponse réussie.</string>
     <string name="fingerprint_for_actions">Empreinte pour les actions</string>
     <string name="follow_all_logs">Suivre tous les logs</string>
     <string name="for_the_time_you_pick_only">Pendant la durée choisie, seuls le Sénégal et les IP autorisées atteignent le serveur. Tous les autres sont bloqués, y compris vous à l\'étranger.</string>

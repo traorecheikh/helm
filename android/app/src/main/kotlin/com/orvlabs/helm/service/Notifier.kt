@@ -26,6 +26,7 @@ import com.orvlabs.helm.data.reasonText
 object Notifier {
     private const val WATCH = "watch"
     private const val FAILURES = "failures"
+    private const val OUTAGE = "outage"
     private const val ACTIVITY = "activity"
     private const val SHIELD = "shield"
     private const val OVERNIGHT = "overnight"
@@ -33,6 +34,7 @@ object Notifier {
     private const val OVERNIGHT_ID = 9001
     val LOUD = setOf("service_down", "container_died", "oom", "server_unreachable", "docker_restarted", "reboot_ineffective", "new_login_place", "pair_request", "panic_on", "secret_leak", "vuln_critical", "autofix_failed")
     private const val SUMMARY_ID = 9000
+    private const val OUTAGE_ID = 9006
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -45,6 +47,9 @@ object Notifier {
                 },
                 NotificationChannel(FAILURES, tr(R.string.failures), NotificationManager.IMPORTANCE_HIGH).apply {
                     description = tr(R.string.failed_builds_failed_backups_memory_and)
+                },
+                NotificationChannel(OUTAGE, tr(R.string.server_unreachable), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = tr(R.string.the_server_stopped_answering_this_fires)
                 },
                 NotificationChannel(ACTIVITY, tr(R.string.activity), NotificationManager.IMPORTANCE_LOW).apply {
                     description = tr(R.string.deploys_backups_and_cleanups)
@@ -189,6 +194,28 @@ object Notifier {
             NotificationCompat.Builder(ctx, FAILURES).setSmallIcon(R.drawable.ic_notification).setContentTitle(tr(R.string.helm_lost_access))
                 .setContentText(tr(R.string.helm_lost_access_to_the_server)).setStyle(NotificationCompat.BigTextStyle()).setAutoCancel(true).setContentIntent(open(ctx, "helm://pulse", 9005)).build(),
         )
+    }
+
+    fun outage(ctx: Context, serverId: Int, serverName: String?, down: Boolean, minutesDown: Int) {
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled()) return
+        if (down) {
+            nm.notify(
+                OUTAGE_ID,
+                NotificationCompat.Builder(ctx, OUTAGE).setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(tr(R.string.server_unreachable))
+                    .setContentText(tr(R.string.server_unreachable_for, serverName ?: Store.config.value?.host.orEmpty(), minutesDown))
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(tr(R.string.server_unreachable_long, minutesDown)))
+                    .setSubText(serverName).setWhen(System.currentTimeMillis()).setShowWhen(true)
+                    .setColor(0xFFBE2323.toInt()).setCategory(NotificationCompat.CATEGORY_ERROR)
+                    .setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setOngoing(true).setOnlyAlertOnce(true)
+                    .setContentIntent(open(ctx, "helm://pulse", OUTAGE_ID))
+                    .build(),
+            )
+        } else {
+            nm.cancel(OUTAGE_ID)
+        }
     }
 
     fun morning(ctx: Context, text: String) {

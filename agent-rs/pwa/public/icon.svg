@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="113" fill="#D11D90"/>
+<g stroke="#fff" stroke-width="26.6" fill="none">
+<line x1="256" y1="256" x2="425.0" y2="256.0"/>
+<circle cx="427.5" cy="256.0" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="375.5" y2="375.5"/>
+<circle cx="377.3" cy="377.3" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="256.0" y2="425.0"/>
+<circle cx="256.0" cy="427.5" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="136.5" y2="375.5"/>
+<circle cx="134.7" cy="377.3" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="87.0" y2="256.0"/>
+<circle cx="84.5" cy="256.0" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="136.5" y2="136.5"/>
+<circle cx="134.7" cy="134.7" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="256.0" y2="87.0"/>
+<circle cx="256.0" cy="84.5" r="23" fill="#fff" stroke="none"/>
+<line x1="256" y1="256" x2="375.5" y2="136.5"/>
+<circle cx="377.3" cy="134.7" r="23" fill="#fff" stroke="none"/>
+<circle cx="256" cy="256" r="119" stroke-width="33.3"/>
+</g>
+<circle cx="256" cy="256" r="38" fill="#fff"/>
+</svg>

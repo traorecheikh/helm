@@ -2,9 +2,13 @@
 # Helm agent installer for Debian and Ubuntu. See install/README.md.
 set -eu
 
-: "${HELM_VERSION:=2.2}"
-: "${HELM_URL:=https://github.com/traorecheikh/helm/releases/download/v$HELM_VERSION/helm-agent-$HELM_VERSION.tar.gz}"
-: "${HELM_SHA256:=e5c02c3e48c753cdc20c06b4032b2beec5db9e8cd8ce073cb69c1a051da2a8ff}"
+: "${HELM_VERSION:=3.0.0}"
+# One static agent binary per architecture; helm-release.sh pins both hashes.
+: "${HELM_SHA256_X86_64:=13d9fd6f604f10267a64382a3c8c8a7342160e65e315e7e04cee50efb18ed52b}"
+: "${HELM_SHA256_AARCH64:=f47c334532eab125bb7b0b6fd8099641eb8705cd1ba729fca3c4ab522432f112}"
+# Set both to install another release (the default is the one for this machine's architecture).
+: "${HELM_URL:=}"
+: "${HELM_SHA256:=}"
 : "${APK_URL:=https://github.com/traorecheikh/helm/releases/latest/download/helm.apk}"
 : "${TRIVY_VERSION:=}"
 # Trivy repo key rotated after the March 2026 incident, see github.com/aquasecurity/trivy/discussions/10549.
@@ -38,6 +42,8 @@ ENTRY=
 STATIC=
 UPSTREAM=
 DOCKER=0
+APT_FRESH=0
+ECHO_OFF=0
 export DEBIAN_FRONTEND=noninteractive
 
 say() { printf '%s\n' "$*"; }
@@ -73,11 +79,34 @@ line_in() {
 
 mark() { line_in "$MARK" "$1"; }
 
+# On a fresh VM cloud-init or unattended-upgrades hold the dpkg lock for minutes: wait for it instead of failing.
+apt_get() { act apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+
+apt_install() {
+  if [ "$APT_FRESH" = 0 ]; then
+    apt_get update -qq || warn "apt-get update failed, trying with the package lists already here"
+    APT_FRESH=1
+  fi
+  apt_get install -y "$@"
+}
+
+installed() { [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | cut -c1-2)" = ii ]; }
+
+# What a Dokploy API key is made of: anything else (a newline, a quote) would end up in the env file as a setting.
+valid_key() {
+  case $1 in '' | *[!A-Za-z0-9._~+/=-]*) return 1 ;; esac
+}
+
 addkey() {
-  if grep -qs "^$1=" "$CONF/env"; then return 0; fi
+  if grep -qs "^$1=" "$CONF/env"; then
+    grep -qsxF "$1=$2" "$CONF/env" || [ "$1" = HELM_HOOK_SECRET ] || warn "$1 already set in $CONF/env: kept (edit it there, then restart helm-agent)"
+    return 0
+  fi
   if [ "$DRY" = 1 ]; then say "would add $1 to $CONF/env"; return 0; fi
   if [ -s "$CONF/env" ] && [ -n "$(tail -c1 "$CONF/env")" ]; then echo >>"$CONF/env"; fi
   printf '%s=%s\n' "$1" "$2" >>"$CONF/env"
+  # A running agent only reads its env file when it starts.
+  CHANGED=1
 }
 
 install_file() {
@@ -102,20 +131,33 @@ preflight() {
   [ -d /run/systemd/system ] || need "systemd is not running"
 }
 
+release() {
+  m=$(uname -m)
+  case $m in
+    x86_64 | amd64) arch=x86_64 sha=$HELM_SHA256_X86_64 ;;
+    aarch64 | arm64) arch=aarch64 sha=$HELM_SHA256_AARCH64 ;;
+    *) die "unsupported architecture: $m. The Helm agent is built for x86_64 and aarch64." ;;
+  esac
+  [ -n "$HELM_SHA256" ] || HELM_SHA256=$sha
+  [ -n "$HELM_URL" ] || HELM_URL=https://github.com/traorecheikh/helm/releases/download/v$HELM_VERSION/helm-agent-$HELM_VERSION-$arch-linux-musl.tar.gz
+}
+
 install_packages() {
   set --
-  for p in python3 python3-cryptography nftables curl ca-certificates iproute2 procps; do
-    dpkg -s "$p" >/dev/null 2>&1 || set -- "$@" "$p"
+  for p in nftables curl ca-certificates iproute2 procps; do
+    installed "$p" || set -- "$@" "$p"
   done
-  if [ "$F2B" = 1 ] && ! dpkg -s fail2ban >/dev/null 2>&1; then set -- "$@" fail2ban; fi
+  if [ "$F2B" = 1 ] && ! installed fail2ban; then set -- "$@" fail2ban; fi
+  # Without rsyslog (Debian 12) sshd logs only to the journal, which fail2ban reads through python3-systemd.
+  if [ "$F2B" = 1 ] && [ ! -e /var/log/auth.log ] && ! installed python3-systemd; then set -- "$@" python3-systemd; fi
   if [ $# -eq 0 ]; then
     say "packages: all present"
   else
-    act apt-get update -qq
-    act apt-get install -y "$@"
+    apt_install "$@"
   fi
-  if [ ! -x /usr/lib/update-notifier/apt-check ]; then
-    act apt-get install -y update-notifier-common || warn "no apt-check: the app's pending-updates count will fail"
+  # Ubuntu only: Debian has no apt-check, the agent counts pending updates with apt itself.
+  if [ "$ID" = ubuntu ] && [ ! -x /usr/lib/update-notifier/apt-check ]; then
+    apt_install update-notifier-common || warn "no apt-check: the app counts pending updates with apt instead"
   fi
 }
 
@@ -146,32 +188,69 @@ write_env() {
   # Traefik runs in a container: the agent must listen beyond loopback (guard.nft limits who reaches it).
   if [ "$PROXY" = traefik ]; then addkey HELM_BIND 0.0.0.0; fi
   if [ "$PROXY" = traefik ] && [ "$ROUTE_DIR" = /etc/dokploy/traefik/dynamic ]; then
-    if [ -z "${HELM_DOKPLOY_KEY:-}" ] && [ "$YES" = 0 ] && [ "$DRY" = 0 ] && ( : </dev/tty ) 2>/dev/null; then
+    if [ -z "${HELM_DOKPLOY_KEY:-}" ] && ! grep -qs '^HELM_DOKPLOY_KEY=' "$CONF/env" && [ "$YES" = 0 ] && [ "$DRY" = 0 ] && ( : </dev/tty ) 2>/dev/null; then
       printf 'Dokploy API key (Enter to skip, input hidden): ' >/dev/tty
+      ECHO_OFF=1
       stty -echo </dev/tty
       read -r HELM_DOKPLOY_KEY </dev/tty || HELM_DOKPLOY_KEY=
       stty echo </dev/tty
+      ECHO_OFF=0
       echo >/dev/tty
+      if [ -n "$HELM_DOKPLOY_KEY" ] && ! valid_key "$HELM_DOKPLOY_KEY"; then
+        warn "that is not a Dokploy API key (spaces, quotes...): not stored"
+        HELM_DOKPLOY_KEY=
+      fi
     fi
     if [ -n "${HELM_DOKPLOY_KEY:-}" ]; then
+      accepted=1
       if [ "$DRY" = 0 ] && ! printf 'header = "x-api-key: %s"\n' "$HELM_DOKPLOY_KEY" | curl -fsS -m 10 -o /dev/null -K - http://127.0.0.1:3000/api/project.all 2>/dev/null; then
-        warn "Dokploy did not accept the API key at 127.0.0.1:3000 (stored anyway)"
+        accepted=0
       fi
-      addkey HELM_DOKPLOY_KEY "$HELM_DOKPLOY_KEY"
+      if ! grep -qs '^HELM_DOKPLOY_KEY=' "$CONF/env"; then
+        [ "$accepted" = 1 ] || warn "Dokploy did not accept the API key at 127.0.0.1:3000 (stored anyway)"
+        addkey HELM_DOKPLOY_KEY "$HELM_DOKPLOY_KEY"
+      elif grep -qsxF "HELM_DOKPLOY_KEY=$HELM_DOKPLOY_KEY" "$CONF/env"; then
+        say "kept: HELM_DOKPLOY_KEY in $CONF/env"
+      elif [ "$accepted" = 1 ]; then
+        # A rotated key: valid_key allows no '#', '&' or '\', so it is a plain sed replacement.
+        act sed -i "s#^HELM_DOKPLOY_KEY=.*#HELM_DOKPLOY_KEY=$HELM_DOKPLOY_KEY#" "$CONF/env"
+        CHANGED=1
+        say "HELM_DOKPLOY_KEY replaced in $CONF/env"
+      else
+        warn "Dokploy did not accept the new HELM_DOKPLOY_KEY at 127.0.0.1:3000: the stored key is kept"
+      fi
+    elif grep -qs '^HELM_DOKPLOY_KEY=' "$CONF/env"; then
+      say "kept: HELM_DOKPLOY_KEY in $CONF/env"
     else
       warn "no HELM_DOKPLOY_KEY: Dokploy screens stay disabled. Add it to $CONF/env, then restart helm-agent."
     fi
   fi
 }
 
+ssh_ports() {
+  ports=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -un | tr '\n' ' ')
+  ports=${ports% }
+  printf '%s' "${ports:-22}"
+}
+
 setup_fail2ban() {
   if [ "$F2B" = 0 ]; then warn "fail2ban skipped: the app's bans and Shield screens will fail"; return 0; fi
-  admins=$(ss -Htn state established '( sport = :22 )' 2>/dev/null | awk '{print $4}' \
-    | sed -n -E 's/^\[?(::ffff:)?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\]?:[0-9]+$/\2/p' | sort -u | tr '\n' ' ' || true)
+  ports=$(ssh_ports)
+  filter=$(for p in $ports; do printf 'sport = :%s or ' "$p"; done | sed 's/ or $//')
+  # The addresses connected over SSH right now (IPv4 and IPv6) are the admins: never ban them.
+  admins=$(ss -Htn state established "( $filter )" 2>/dev/null | awk '{print $4}' \
+    | sed -n -E -e 's/^\[?(::ffff:)?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\]?:[0-9]+$/\2/p;t' -e 's/^\[([0-9a-fA-F:]+)\]:[0-9]+$/\1/p' \
+    | sort -u | tr '\n' ' ' || true)
   if [ -f "$JAIL" ]; then
     say "kept: $JAIL"
     grep -q '^ignoreip *=' "$JAIL" || warn "$JAIL has no ignoreip line: the app cannot allow-list IPs"
   else
+    sshd_conf=
+    # sshd on another port: the jail must close that port, not 22.
+    [ "$ports" = 22 ] || sshd_conf="port = $(printf '%s' "$ports" | tr ' ' ',' | sed 's/,$//')"
+    # No /var/log/auth.log (Debian 12 has no rsyslog): read sshd from the journal, or fail2ban does not start at all.
+    [ -e /var/log/auth.log ] || sshd_conf="${sshd_conf:+$sshd_conf
+}backend = systemd"
     mark jail_local=created
     put 644 "$JAIL" <<EOF
 [DEFAULT]
@@ -181,6 +260,7 @@ banaction_allports = nftables[type=allports]
 
 [sshd]
 enabled = true
+$sshd_conf
 
 [recidive]
 enabled = true
@@ -189,7 +269,19 @@ EOF
     [ -z "$admins" ] || say "ssh peers added to ignoreip: $admins"
   fi
   act systemctl enable fail2ban
-  act systemctl restart fail2ban
+  if [ "$DRY" = 1 ]; then say "would test the fail2ban configuration and restart it"; return 0; fi
+  # systemctl restart says nothing when fail2ban dies on its configuration a second later: test it, then ask it.
+  if ! why=$(fail2ban-client -t 2>&1); then
+    why=$(printf '%s\n' "$why" | grep -m 1 'ERROR' | sed 's/.*ERROR *//')
+    warn "fail2ban not running: invalid configuration (${why:-see fail2ban-client -t}). Fix it, then: systemctl restart fail2ban"
+    return 0
+  fi
+  systemctl restart fail2ban
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if fail2ban-client ping >/dev/null 2>&1; then say "fail2ban: running, jails: $(fail2ban-client status 2>/dev/null | sed -n 's/.*Jail list:[[:space:]]*//p')"; return 0; fi
+    sleep 0.5
+  done
+  warn "fail2ban not running: see journalctl -u fail2ban -n 20"
 }
 
 # The agent's slow mode and origin lock load these files; both start off.
@@ -256,8 +348,8 @@ EOF
 
 setup_patching() {
   set --
-  for p in unattended-upgrades needrestart; do dpkg -s "$p" >/dev/null 2>&1 || set -- "$@" "$p"; done
-  [ $# -eq 0 ] || act apt-get install -y "$@"
+  for p in unattended-upgrades needrestart; do installed "$p" || set -- "$@" "$p"; done
+  [ $# -eq 0 ] || apt_install "$@"
   case $ID in
     debian) origins='"origin=Debian,codename=${distro_codename}-security,label=Debian-Security";' ;;
     *) origins='"origin=Ubuntu,archive=${distro_codename}-security"; "origin=UbuntuESMApps,archive=${distro_codename}-apps-security"; "origin=UbuntuESM,archive=${distro_codename}-infra-security";' ;;
@@ -282,17 +374,21 @@ EOF
 setup_trivy() {
   if [ "$TRIVY" = 0 ]; then say "trivy: skipped (--no-trivy), the app's vulnerability audit stays off"; return 0; fi
   if have trivy; then say "trivy: already installed, left as is"; return 0; fi
-  dpkg -s gnupg >/dev/null 2>&1 || act apt-get install -y gnupg
+  installed gnupg || apt_install gnupg
   if [ "$DRY" = 1 ]; then say "would add the Trivy apt repo after checking key $TRIVY_KEY, install and hold trivy"; return 0; fi
   TMP=${TMP:-$(mktemp -d)}
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$TMP/trivy.asc" https://get.trivy.dev/deb/public.key || { warn "trivy: key download failed, audit stays off"; return 0; }
+  curl -fsSL --proto '=https' --tlsv1.2 -m 60 -o "$TMP/trivy.asc" https://get.trivy.dev/deb/public.key || { warn "trivy: key download failed, audit stays off"; return 0; }
   keys=$(gpg --show-keys --with-colons "$TMP/trivy.asc" 2>/dev/null | awk -F: '$1 == "pub" {n++} $1 == "fpr" && !f {f = $10} END {print n " " f}')
   if [ "$keys" != "1 $TRIVY_KEY" ]; then warn "trivy: signing key is not $TRIVY_KEY, nothing installed"; return 0; fi
   gpg --dearmor <"$TMP/trivy.asc" | put 644 /usr/share/keyrings/trivy.gpg
   printf 'deb [signed-by=/usr/share/keyrings/trivy.gpg] https://get.trivy.dev/deb generic main\n' | put 644 /etc/apt/sources.list.d/trivy.list
   mark pkg_trivy=1
-  act apt-get update -qq
-  act apt-get install -y "trivy${TRIVY_VERSION:+=$TRIVY_VERSION}"
+  APT_FRESH=1
+  # Optional like the key download above: a repository or package failure must not stop the agent's install.
+  if ! apt_get update -qq || ! apt_get install -y "trivy${TRIVY_VERSION:+=$TRIVY_VERSION}"; then
+    warn "trivy: package install failed, the vulnerability audit stays off (the next run retries)"
+    return 0
+  fi
   act apt-mark hold trivy
   say "trivy: $(trivy --version 2>/dev/null | sed -n 's/^Version: //p'), held (upgrade it deliberately: apt-mark unhold trivy)"
 }
@@ -302,7 +398,7 @@ setup_crowdsec() {
   if [ "$CS" = 0 ] || [ "$YES" = 1 ]; then say "crowdsec: skipped (optional, asked only in interactive runs)"; return 0; fi
   ask "Install CrowdSec from the distro repository (optional)?" || return 0
   mark pkg_crowdsec=1
-  act apt-get install -y crowdsec
+  apt_install crowdsec || { warn "crowdsec: package install failed, skipped"; return 0; }
   say "crowdsec: add a firewall bouncer to enforce its decisions"
 }
 
@@ -315,7 +411,17 @@ check_dns() {
 
 expose_traefik() {
   f=$ROUTE_DIR/helm-agent.yml
-  if [ -f "$f" ]; then say "kept: $f"; return 0; fi
+  if [ -f "$f" ]; then
+    if grep -qF "Host(\`$DOMAIN\`)" "$f"; then say "kept: $f"; return 0; fi
+    old=$(sed -n 's/.*Host(`\([^`]*\)`).*/\1/p' "$f" | head -n 1)
+    # The admin's own route: never rewritten. Ours (marked): it follows the new --domain.
+    if ! grep -qsx "route=$f" "$MARK"; then
+      warn "$f routes ${old:-another domain}, not $DOMAIN: edit or delete it, then re-run"
+      say "kept: $f"
+      return 0
+    fi
+    say "route: $f moves from ${old:-another domain} to $DOMAIN"
+  fi
   mark "route=$f"
   put 644 "$f" <<EOF
 http:
@@ -340,13 +446,8 @@ EOF
   grep -qs letsencrypt "$STATIC" || warn "no letsencrypt resolver found in $STATIC: check certResolver in $f"
 }
 
-expose_caddy() {
-  if ! dpkg -s caddy >/dev/null 2>&1; then
-    mark pkg_caddy=1
-    act apt-get install -y caddy
-  fi
-  mark caddy_conf=1
-  put 644 /etc/caddy/helm-agent.caddy <<EOF
+caddy_site() {
+  cat <<EOF
 $DOMAIN {
 	handle_path /helm/* {
 		reverse_proxy 127.0.0.1:$PORT {
@@ -355,7 +456,33 @@ $DOMAIN {
 	}
 }
 EOF
-  line_in /etc/caddy/Caddyfile "import /etc/caddy/helm-agent.caddy"
+}
+
+expose_caddy() {
+  if ! installed caddy; then
+    mark pkg_caddy=1
+    apt_install caddy
+  fi
+  mark caddy_conf=1
+  site=/etc/caddy/helm-agent.caddy
+  if [ "$DRY" = 0 ]; then
+    # Try the new site with the admin's Caddyfile first. A domain Caddy already serves fails validation, and a
+    # Caddyfile left invalid only shows at Caddy's next restart (a reboot), taking every site down with it.
+    # The trial file sits next to the Caddyfile so its relative imports resolve the same way.
+    TMP=${TMP:-$(mktemp -d)}
+    caddy_site >"$TMP/site"
+    try=/etc/caddy/helm-try.caddyfile
+    { grep -vx "import $site" /etc/caddy/Caddyfile 2>/dev/null || true; printf 'import %s\n' "$TMP/site"; } >"$try"
+    if ! caddy validate --config "$try" --adapter caddyfile >/dev/null 2>&1; then
+      rm -f "$try"
+      warn "caddy rejects a site for $DOMAIN (already in /etc/caddy/Caddyfile?): Caddy left as it was."
+      warn "Route https://$DOMAIN/helm to 127.0.0.1:$PORT by hand, strip /helm and send X-Real-Ip."
+      return 0
+    fi
+    rm -f "$try"
+  fi
+  caddy_site | put 644 "$site"
+  line_in /etc/caddy/Caddyfile "import $site"
   act caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
   act systemctl enable caddy
   act systemctl reload-or-restart caddy
@@ -385,15 +512,25 @@ install_agent() {
     return 0
   fi
   printf %s "$HELM_SHA256" | grep -Eq '^[0-9a-f]{64}$' || die "release not published: set HELM_URL and HELM_SHA256 at the top of install.sh"
-  TMP=$(mktemp -d)
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$TMP/agent.tgz" "$HELM_URL"
+  # The update timer may have installed a newer release since this installer was downloaded: never go back.
+  cur=$(cat "$CONF/version" 2>/dev/null || true)
+  if [ -f "$BIN" ] && [ -n "$cur" ] && [ "$cur" != "$HELM_VERSION" ] \
+    && [ "$(printf '%s\n%s\n' "$cur" "$HELM_VERSION" | sort -V | tail -n 1)" = "$cur" ]; then
+    warn "agent $cur is newer than this installer's $HELM_VERSION: kept"
+    return 0
+  fi
+  TMP=${TMP:-$(mktemp -d)}
+  curl -fsSL --proto '=https' --tlsv1.2 -m 300 --retry 3 -o "$TMP/agent.tgz" "$HELM_URL" || die "download failed: $HELM_URL"
   printf '%s  %s\n' "$HELM_SHA256" "$TMP/agent.tgz" | sha256sum -c - >/dev/null || die "SHA-256 mismatch, nothing installed"
-  tar -xzf "$TMP/agent.tgz" --no-same-owner -C "$TMP" helm_agent.py helm-agent.service
-  python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read()); import cryptography' "$TMP/helm_agent.py" \
-    || die "agent file is not valid Python or python3-cryptography is missing"
-  install_file 755 "$TMP/helm_agent.py" "$BIN"
+  tar -xzf "$TMP/agent.tgz" --no-same-owner -C "$TMP" helm-agent helm-agent.service || die "the release has no helm-agent and helm-agent.service: nothing installed"
+  chmod 755 "$TMP/helm-agent"
+  # A binary for another machine, or a broken one, never replaces the running agent.
+  "$TMP/helm-agent" --version >/dev/null 2>&1 || die "the agent binary does not run on this machine ($(uname -m)): nothing installed"
+  # umask 077: the state database --check may create stays private, like everything the service writes.
+  (umask 077; "$TMP/helm-agent" --check) >"$TMP/check" 2>&1 || { sed 's/^/  /' "$TMP/check" >&2; die "helm-agent --check failed: nothing installed"; }
+  install_file 755 "$TMP/helm-agent" "$BIN"
   install_file 644 "$TMP/helm-agent.service" "$UNIT"
-  if cmp -s "$TMP/helm_agent.py" "$BIN"; then printf '%s\n' "$HELM_VERSION" | put 644 "$CONF/version"; fi
+  if cmp -s "$TMP/helm-agent" "$BIN"; then printf '%s\n' "$HELM_VERSION" | put 644 "$CONF/version"; fi
 }
 
 setup_update() {
@@ -419,26 +556,53 @@ setup_update() {
 # Written by install.sh --auto-update: installs the latest Helm agent release if it is newer.
 set -eu
 cur=$(cat /etc/helm-agent/version 2>/dev/null || echo 0)
-tag=$(curl -fsS --proto '=https' --tlsv1.2 -m 30 -o /dev/null -w '%{redirect_url}' "$base/releases/latest")
+case $(uname -m) in
+  x86_64 | amd64) arch=x86_64 ;;
+  aarch64 | arm64) arch=aarch64 ;;
+  *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+A=$(printf %s "$arch" | tr a-z A-Z)
+tag=$(curl -fsS --proto '=https' --tlsv1.2 -m 30 -o /dev/null -w '%{redirect_url}' "$base/releases/latest" || true)
 v=${tag##*/v}
 printf %s "$v" | grep -Eqx '[0-9]+(\.[0-9]+)*' || { echo "no release at $base/releases/latest" >&2; exit 1; }
 if [ "$(printf '%s\n%s\n' "$cur" "$v" | sort -V | tail -n 1)" = "$cur" ]; then echo "helm-agent $cur is up to date"; exit 0; fi
+if [ "$(cat /etc/helm-agent/update-failed 2>/dev/null)" = "$v" ]; then
+  echo "helm-agent $v did not start here before: skipped (install.sh installs it by hand)"; exit 0
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # The release hash is the one helm-release.sh pins in install.sh at the release tag.
 curl -fsSL --proto '=https' --tlsv1.2 -m 60 -o "$tmp/install.sh" "$base/raw/v$v/install/install.sh"
-sha=$(sed -n 's/^: "\${HELM_SHA256:=\([0-9a-f]\{64\}\)}"$/\1/p' "$tmp/install.sh")
-[ -n "$sha" ] || { echo "no HELM_SHA256 in install.sh at v$v, nothing installed" >&2; exit 1; }
-curl -fsSL --proto '=https' --tlsv1.2 -m 300 -o "$tmp/agent.tgz" "$base/releases/download/v$v/helm-agent-$v.tar.gz"
+sha=$(sed -n 's/^: "\${HELM_SHA256_'"$A"':=\([0-9a-f]\{64\}\)}"$/\1/p' "$tmp/install.sh")
+[ -n "$sha" ] || { echo "no HELM_SHA256_$A in install.sh at v$v, nothing installed" >&2; exit 1; }
+curl -fsSL --proto '=https' --tlsv1.2 -m 300 -o "$tmp/agent.tgz" "$base/releases/download/v$v/helm-agent-$v-$arch-linux-musl.tar.gz"
 printf '%s  %s\n' "$sha" "$tmp/agent.tgz" | sha256sum -c - >/dev/null || { echo "SHA-256 mismatch for v$v, nothing installed" >&2; exit 1; }
-tar -xzf "$tmp/agent.tgz" --no-same-owner -C "$tmp" helm_agent.py helm-agent.service
-python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read()); import cryptography' "$tmp/helm_agent.py"
+tar -xzf "$tmp/agent.tgz" --no-same-owner -C "$tmp" helm-agent helm-agent.service
+chmod 755 "$tmp/helm-agent"
+(umask 077; "$tmp/helm-agent" --check) >/dev/null || { echo "helm-agent $v fails --check here, nothing installed" >&2; exit 1; }
 cp -p /usr/local/bin/helm-agent /usr/local/bin/helm-agent.bak
 cp -p /etc/systemd/system/helm-agent.service /etc/systemd/system/helm-agent.service.bak
-install -m 755 "$tmp/helm_agent.py" /usr/local/bin/helm-agent
+install -m 755 "$tmp/helm-agent" /usr/local/bin/helm-agent
 install -m 644 "$tmp/helm-agent.service" /etc/systemd/system/helm-agent.service
 systemctl daemon-reload
 systemctl restart helm-agent
+# Up means answering /health twice, 5 s apart: a crash loop answers once between restarts at best.
+up=0
+for _ in $(seq 30); do
+  sleep 2
+  if curl -fsS -m 3 -o /dev/null http://127.0.0.1:9311/health && sleep 5 && curl -fsS -m 3 -o /dev/null http://127.0.0.1:9311/health; then up=1; break; fi
+done
+if [ "$up" = 0 ]; then
+  echo "helm-agent $v did not answer /health: restoring $cur" >&2
+  install -m 755 /usr/local/bin/helm-agent.bak /usr/local/bin/helm-agent
+  install -m 644 /etc/systemd/system/helm-agent.service.bak /etc/systemd/system/helm-agent.service
+  systemctl daemon-reload
+  systemctl restart helm-agent
+  printf '%s\n' "$v" >/etc/helm-agent/update-failed
+  echo "rolled back to $cur, $v will not be retried automatically" >&2
+  exit 1
+fi
+rm -f /etc/helm-agent/update-failed
 printf '%s\n' "$v" >/etc/helm-agent/version
 echo "helm-agent $cur -> $v"
 EOF
@@ -502,7 +666,10 @@ report() {
   done
   [ -n "$health" ] || die "agent did not answer on 127.0.0.1:$PORT. See: journalctl -u helm-agent -n 50"
   code=$(cat "$CONF/pair-code" 2>/dev/null || true)
-  case $health in *'"claimed": true'*) code= ;; esac
+  case $health in *'"claimed": true'* | *'"claimed":true'*) code= ;; esac
+  # The release installed, which is not this installer's when the admin kept the old agent or a newer one was kept.
+  # (/health's "version" is the API version, not the release.)
+  ver=$(cat "$CONF/version" 2>/dev/null || true)
   addr="none yet (re-run with --domain)"
   if [ -n "$DOMAIN" ]; then
     addr=https://$DOMAIN/helm
@@ -510,7 +677,7 @@ report() {
     curl -fsS -m 5 -o /dev/null "$addr/health" 2>/dev/null || warn "$addr not reachable yet (certificate may still be issuing)"
   fi
   say "========================================"
-  say " Helm agent $HELM_VERSION is running"
+  say " Helm agent ${ver:-$HELM_VERSION} is running"
   say " App address : $addr"
   say " Pairing code: ${code:-none, already claimed (approve phones from the owner phone)}"
   [ -z "$code" ] || say "               valid 30 minutes, then: sudo cat $CONF/pair-code"
@@ -521,7 +688,8 @@ report() {
 uninstall() {
   ask "Remove the Helm agent and its files from this server?" || die "cancelled"
   act systemctl disable --now helm-agent || true
-  act systemctl stop helm-quiet-reboot.timer helm-quiet-reboot.service || true
+  # A quiet reboot the app scheduled and the lockdown's dead-man timer must not fire once Helm is gone.
+  act systemctl stop helm-quiet-reboot.timer helm-quiet-reboot.service helm-panic-expire.timer helm-panic-expire.service 2>/dev/null || true
   act systemctl disable --now helm-agent-update.timer 2>/dev/null || true
   bk=/var/backups/helm-agent-$(date +%Y%m%d-%H%M%S)
   if [ -d "$DATA" ] || [ -d "$CONF" ]; then
@@ -531,7 +699,8 @@ uninstall() {
     say "backup (contains secrets, root only): $bk"
   fi
   if have nft; then
-    for t in helm-agent helm-guard helm-geo helm-ssh helm-panic; do act nft delete table inet "$t" 2>/dev/null || true; done
+    # Every table the agent made (bans, geo, ssh lock, lockdown, guard...): a ban left behind keeps blocking until reboot.
+    for t in $(nft list tables 2>/dev/null | awk '$2 == "inet" && $3 ~ /^helm-/ {print $3}'); do act nft delete table inet "$t" 2>/dev/null || true; done
   fi
   if grep -qsx perimeter=created "$MARK"; then
     for t in web-limit origin-lock; do act nft delete table inet "$t" 2>/dev/null || true; done
@@ -540,14 +709,24 @@ uninstall() {
   route=$(sed -n 's/^route=//p' "$MARK" 2>/dev/null || true)
   [ -z "$route" ] || ! ask "Remove Traefik route $route?" || act rm -f "$route"
   if grep -qsx caddy_conf=1 "$MARK"; then
-    act sed -i '\#^import /etc/caddy/helm-agent.caddy$#d' /etc/caddy/Caddyfile
+    # The admin may have purged Caddy by hand: no Caddyfile left to clean.
+    [ ! -f /etc/caddy/Caddyfile ] || act sed -i '\#^import /etc/caddy/helm-agent.caddy$#d' /etc/caddy/Caddyfile
     act rm -f /etc/caddy/helm-agent.caddy
     act systemctl reload-or-restart caddy || true
   fi
   if grep -qsx jail_local=created "$MARK" && ask "Remove $JAIL created by this installer (copy kept in backup)?"; then
-    [ ! -f "$JAIL" ] || act cp -a "$JAIL" "$bk/jail.local"
+    if [ -f "$JAIL" ]; then act mkdir -m 700 -p "$bk"; act cp -a "$JAIL" "$bk/jail.local"; fi
     act rm -f "$JAIL"
     act systemctl restart fail2ban || true
+    # Without jail.local Debian 12's stock sshd jail wants /var/log/auth.log, which does not exist without rsyslog.
+    if [ "$DRY" = 0 ]; then
+      up=0
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if fail2ban-client ping >/dev/null 2>&1; then up=1; break; fi
+        sleep 0.5
+      done
+      [ "$up" = 1 ] || warn "fail2ban does not start without $JAIL (Debian 12 has no /var/log/auth.log): see journalctl -u fail2ban"
+    fi
   fi
   if grep -qsx patching=1 "$MARK"; then act rm -f /etc/apt/apt.conf.d/52helm-unattended /etc/needrestart/conf.d/50-helm.conf; fi
   if grep -qsx pkg_trivy=1 "$MARK"; then
@@ -555,56 +734,77 @@ uninstall() {
     act rm -f /etc/apt/sources.list.d/trivy.list /usr/share/keyrings/trivy.gpg
   fi
   for p in caddy crowdsec trivy; do
-    if grep -qsx "pkg_$p=1" "$MARK" && ask "Purge package $p installed by this installer?"; then act apt-get purge -y "$p"; fi
+    if grep -qsx "pkg_$p=1" "$MARK" && ask "Purge package $p installed by this installer?"; then apt_get purge -y "$p"; fi
   done
   act rm -f "$UNIT" "$BIN" "$BIN.bak" "$UNIT.bak" "$UPD_TIMER" "$UPD_SVC" "$UPD_BIN"
   act rm -rf "$CONF" "$DATA"
   act systemctl daemon-reload
-  say "removed. Other packages (python3, fail2ban, nftables...) were left in place."
+  say "removed. Other packages (fail2ban, nftables...) were left in place."
 }
 
-while [ $# -gt 0 ]; do
-  case $1 in
-    --dry-run) DRY=1 ;;
-    --uninstall) UNINSTALL=1 ;;
-    --yes) YES=1 ;;
-    --no-fail2ban) F2B=0 ;;
-    --no-crowdsec) CS=0 ;;
-    --no-trivy) TRIVY=0 ;;
-    --auto-update) UPD=1 ;;
-    --no-update) UPD=0 ;;
-    --update-url)
-      [ $# -ge 2 ] || die "--update-url needs a value"
-      UPDATE_URL=${2%/}
-      shift
-      ;;
-    --domain)
-      [ $# -ge 2 ] || die "--domain needs a value"
-      DOMAIN=$(printf %s "$2" | tr '[:upper:]' '[:lower:]')
-      shift
-      ;;
-    *) die "unknown option: $1" ;;
-  esac
-  shift
-done
-[ -z "$DOMAIN" ] || printf %s "$DOMAIN" | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' || die "invalid domain: $DOMAIN"
-[ -z "$UPDATE_URL" ] || printf %s "$UPDATE_URL" | grep -Eqx 'https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*' || die "invalid --update-url (https only): $UPDATE_URL"
-trap 'rm -rf "$TMP"' EXIT
+cleanup() {
+  if [ "$ECHO_OFF" = 1 ]; then stty echo </dev/tty 2>/dev/null || true; fi
+  [ -z "$TMP" ] || rm -rf "$TMP"
+}
 
-preflight
-if [ "$UNINSTALL" = 1 ]; then uninstall; exit 0; fi
-install_packages
-detect
-act install -d -m 700 "$CONF" "$DATA"
-install_agent
-write_env
-[ -f "$DATA/reboot.json" ] || printf '{"autoReboot": false}\n' | put 600 "$DATA/reboot.json"
-setup_fail2ban
-setup_perimeter
-setup_crowdsec
-setup_patching
-setup_trivy
-setup_update
-expose
-start_service
-report
+main() {
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --dry-run) DRY=1 ;;
+      --uninstall) UNINSTALL=1 ;;
+      --yes) YES=1 ;;
+      --no-fail2ban) F2B=0 ;;
+      --no-crowdsec) CS=0 ;;
+      --no-trivy) TRIVY=0 ;;
+      --auto-update) UPD=1 ;;
+      --no-update) UPD=0 ;;
+      --update-url)
+        [ $# -ge 2 ] || die "--update-url needs a value"
+        UPDATE_URL=${2%/}
+        shift
+        ;;
+      --domain)
+        [ $# -ge 2 ] || die "--domain needs a value"
+        DOMAIN=$(printf %s "$2" | tr '[:upper:]' '[:lower:]')
+        shift
+        ;;
+      *) die "unknown option: $1" ;;
+    esac
+    shift
+  done
+  [ -z "$DOMAIN" ] || printf %s "$DOMAIN" | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,}|xn--[a-z0-9-]+)$' || die "invalid domain: $DOMAIN"
+  [ -z "$UPDATE_URL" ] || printf %s "$UPDATE_URL" | grep -Eqx 'https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*' || die "invalid --update-url (https only): $UPDATE_URL"
+  case ${HELM_DOKPLOY_KEY:-} in
+    '') ;;
+    *) valid_key "$HELM_DOKPLOY_KEY" || die "HELM_DOKPLOY_KEY is not a Dokploy API key (spaces, quotes, newlines...): nothing changed" ;;
+  esac
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  preflight
+  if [ "$UNINSTALL" = 1 ]; then uninstall; exit 0; fi
+  release
+  # Questions come later (CrowdSec, start): without a terminal to answer them, stop before changing anything.
+  if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && ! ( : </dev/tty ) 2>/dev/null; then
+    die "no terminal to answer the installer's questions: re-run with --yes"
+  fi
+  install_packages
+  detect
+  act install -d -m 700 "$CONF" "$DATA"
+  install_agent
+  write_env
+  [ -f "$DATA/reboot.json" ] || printf '{"autoReboot": false}\n' | put 600 "$DATA/reboot.json"
+  setup_fail2ban
+  setup_perimeter
+  setup_crowdsec
+  setup_patching
+  setup_trivy
+  setup_update
+  expose
+  start_service
+  report
+}
+
+# Last line on purpose: `curl | sh` with a download cut anywhere above runs nothing.
+main "$@"

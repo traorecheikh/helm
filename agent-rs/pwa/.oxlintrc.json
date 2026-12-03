@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "unicorn", "import", "jsx-a11y", "vitest"],
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react-hooks/exhaustive-deps": "warn",
+    "react-hooks/rules-of-hooks": "error",
+    "react/no-unstable-nested-components": ["warn", { "allowAsProps": true }],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "no-console": ["error", { "allow": ["warn", "error"] }],
+    "eqeqeq": "error",
+    "no-eval": "error",
+    "react/no-danger": "error",
+    "unicorn/no-array-sort": "off",
+    "import/no-cycle": "off",
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css", "@testing-library/jest-dom/vitest"] }],
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "heading", "expect*"] }],
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }]
+  },
+  "overrides": [
+    {
+      "files": ["tests/**", "e2e/**"],
+      "rules": { "unicorn/consistent-function-scoping": "off" }
+    }
+  ],
+  "ignorePatterns": ["src/api/schema.d.ts", "dist", "dist-e2e", "public/mockServiceWorker.js"]
+}

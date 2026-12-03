@@ -1,0 +1,10 @@
+[Unit]
+Description=Local stand-ins for github.com, www.cloudflare.com and get.trivy.dev (installer tests)
+
+[Service]
+ExecStartPre=/usr/sbin/nft -f /fixtures/fixtures.nft
+ExecStart=/usr/bin/python3 /fixtures/server.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

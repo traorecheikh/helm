@@ -122,6 +122,7 @@ private fun AlertsStep(onBack: () -> Unit) {
         Store.setAlerts(on)
         Store.setOnboarded(true)
         WatchService.start(ctx)
+        askIgnoreBattery(ctx)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { next() }
 
@@ -141,5 +142,26 @@ private fun AlertsStep(onBack: () -> Unit) {
             BtnStyle.Signal,
         )
         Btn(tr(R.string.not_now), { next() }, Modifier.padding(top = 8.dp))
+    }
+}
+
+// Android parks foreground services in Doze: without this exemption the outage alert can arrive
+// minutes late, or only when the phone is picked up. Asked once, never blocking.
+internal fun askIgnoreBattery(ctx: android.content.Context) {
+    val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+    if (pm.isIgnoringBatteryOptimizations(ctx.packageName)) return
+    runCatching {
+        ctx.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(android.net.Uri.parse("package:${ctx.packageName}"))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.onFailure {
+        runCatching {
+            ctx.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 }

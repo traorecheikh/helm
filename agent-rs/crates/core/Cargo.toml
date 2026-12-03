@@ -1,0 +1,58 @@
+[package]
+name = "helm-core"
+description = "Shared foundation of the Helm agent: config, state, auth, errors, DB, events, cache, runner, jobs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Test helpers (temp HELM_ROOT, test devices, signed requests, FakeRunner, app builder). Dev-dependencies only.
+testing = []
+
+[dependencies]
+axum.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+rusqlite.workspace = true
+p256.workspace = true
+sha2.workspace = true
+base64.workspace = true
+hex.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+webpki-root-certs.workspace = true
+regex.workspace = true
+ipnet.workspace = true
+time.workspace = true
+chrono.workspace = true
+percent-encoding.workspace = true
+nix.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+helm-core = { path = ".", features = ["testing"] }
+tempfile.workspace = true
+pretty_assertions.workspace = true
+tower = { workspace = true, features = ["util"] }
+http-body-util.workspace = true
+
+[lints]
+workspace = true

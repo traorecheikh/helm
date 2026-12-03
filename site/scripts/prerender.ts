@@ -51,7 +51,7 @@ function head(lang: Lang) {
         '@type': 'SoftwareSourceCode',
         name: 'Helm',
         codeRepository: REPO_URL,
-        programmingLanguage: ['Kotlin', 'Python'],
+        programmingLanguage: ['Kotlin', 'Rust', 'TypeScript'],
         license: LICENSE_URL,
         author: { '@id': authorId },
         targetProduct: { '@id': appId },
@@ -145,7 +145,7 @@ ${link('Install script', `${SITE_URL}install.sh`, 'run on a Debian or Ubuntu ser
 ## Source
 
 ${link('Repository', REPO_URL, 'app: FSL-1.1-ALv2 (source-available); agent, installer, site: Apache-2.0')}
-${link('Agent source', repoFile('agent/helm_agent.py'), 'the single-file Python server agent, Apache-2.0')}
+${link('Agent source', `${REPO_URL}/tree/main/agent-rs`, 'the Rust server agent: one static binary that also serves the web app, Apache-2.0')}
 ${link('Releases', `${REPO_URL}/releases`)}
 
 ## Optional
@@ -218,7 +218,7 @@ ${facts.status}
 ${link('Website', SITE_URL)}
 ${link('README', repoFile('README.md'))}
 ${link('Install guide', repoFile('install/README.md'))}
-${link('Agent source', repoFile('agent/helm_agent.py'))}
+${link('Agent source', `${REPO_URL}/tree/main/agent-rs`)}
 ${link('Releases', `${REPO_URL}/releases`)}
 ${link('Download the APK', APK_URL)}
 ${link('License', LICENSE_URL)}

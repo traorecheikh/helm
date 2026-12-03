@@ -1,6 +1,7 @@
 # Helm agent installer
 
-Debian and Ubuntu (apt, systemd) only. Other systems are refused.
+Debian and Ubuntu (apt, systemd) on x86_64 or arm64 (aarch64) only. Other systems are refused.
+The agent is one static binary (no Python, no runtime) that also serves the web app at `/helm/`.
 
     curl -fsSL <url>/install.sh | sudo sh -s -- --domain helm.example.com
 
@@ -15,14 +16,24 @@ so a domain is required to use it from a phone.
     --no-fail2ban   do not install or configure fail2ban
     --no-crowdsec   do not offer CrowdSec
     --no-trivy      do not install Trivy (the vulnerability audit stays off)
-    --auto-update   daily timer installs a newer agent release (SHA-256 checked), restarts it
+    --auto-update   daily timer installs a newer agent release (SHA-256 checked), restarts it;
+                    if it does not answer /health it is rolled back and not retried
     --no-update     no auto-update, removes an existing timer (no flag: asked if interactive, else off)
     --update-url URL releases of another repo (default https://github.com/traorecheikh/helm)
     --yes           answer yes to confirmations (never opts in to CrowdSec)
 
 `HELM_DOKPLOY_KEY=<key>` (env, never printed) sets the Dokploy API key:
 `sudo HELM_DOKPLOY_KEY=... sh -s -- ...`. On a Dokploy server it is asked
-silently if missing and the terminal is interactive.
+silently if missing and the terminal is interactive. A re-run with another
+key replaces the stored one only if Dokploy accepts it.
+
+Re-runs are safe: without a terminal they need `--yes` and stop before
+changing anything; an agent newer than the installer is kept (no downgrade);
+the Traefik route the installer wrote follows a new `--domain` (one the admin
+wrote is left alone, with a warning); Caddy is validated with the new site
+before it is added, so a domain Caddy already serves leaves Caddy untouched;
+new settings in the env file restart the agent; Trivy and CrowdSec package
+failures only warn.
 
 ## Agent settings
 
@@ -42,6 +53,8 @@ All optional, in `/etc/helm-agent/env` (mode 0600), then
 | `HELM_SERVER_IPS` | unset | Extra addresses of this server, never counted as visitors. |
 | `HELM_OWN_HOSTS` | unset | Your own hostnames, never counted as probes. |
 | `HELM_NO_AUTOFIX` | unset | `1`: kill switch, no automatic redeploy for any service, whatever the app says. |
+| `HELM_OUTBOX_URL` | unset | Webhook address (ntfy topic, Slack, Telegram bridge…). Events are POSTed straight out, never through Traefik, so a dead proxy cannot swallow the alert. Unset: off. |
+| `HELM_OUTBOX_KINDS` | see below | Comma list of event kinds sent there. Unset: `service_down,service_up,server_unreachable,docker_restarted,disk_high,oom,panic_on,updates_failed,vuln_critical`. |
 
 `TRIVY_VERSION=<x.y.z>` (installer env) pins the Trivy package version.
 
@@ -60,8 +73,10 @@ downloads country lists from ipdeny.com once a day.
 
 ## What it changes
 
-- Packages: python3, python3-cryptography, nftables, curl, ca-certificates,
-  iproute2, procps, fail2ban, update-notifier-common (if available).
+- Packages: nftables, curl, ca-certificates, iproute2, procps, fail2ban, python3-systemd (when sshd logs only to the
+  journal), update-notifier-common (Ubuntu). apt waits up to 10 minutes for
+  the dpkg lock (cloud-init or unattended-upgrades on a fresh VM) and refreshes
+  its lists once before the first install.
   Caddy and CrowdSec only when needed or accepted. unattended-upgrades,
   needrestart; Trivy and gnupg unless `--no-trivy`.
 - `/etc/apt/apt.conf.d/52helm-unattended`: daily install of security
@@ -78,7 +93,11 @@ downloads country lists from ipdeny.com once a day.
   install.state) and `/var/lib/helm-agent/` (state, auto-reboot off).
 - `/etc/fail2ban/jail.local` only if absent: sshd and recidive jails
   (recidive bans are permanent, `bantime = -1`), nftables ban action,
-  ignoreip with the SSH clients connected now. Permanent bans from the app
+  ignoreip with the SSH clients connected now (IPv4 and IPv6). The sshd jail
+  closes the port(s) `sshd -T` reports, and reads the journal when there is no
+  `/var/log/auth.log` (Debian 12 has no rsyslog). The configuration is tested
+  with `fail2ban-client -t` and the installer says when fail2ban is not
+  running instead of carrying on silently. Permanent bans from the app
   are refused when recidive is not `bantime = -1`.
 - nftables table `helm-guard`: port 9311 is reachable from localhost and
   Docker networks only. Kept even with `HELM_BIND=0.0.0.0`: on Coolify or
@@ -98,12 +117,23 @@ Removing the variable removes the lock at the next restart.
 
 ## Release tarball
 
-The script downloads `HELM_URL`, checks `HELM_SHA256`, and extracts
-`helm_agent.py` and `helm-agent.service`. Set the variables at the top of
-`install.sh` once published (APK_URL is printed at the end):
+The script downloads `helm-agent-<version>-<arch>-linux-musl.tar.gz` for this
+machine (`x86_64` or `aarch64`), checks it against `HELM_SHA256_X86_64` or
+`HELM_SHA256_AARCH64` pinned at the top of `install.sh`, and extracts
+`helm-agent` (the static binary) and `helm-agent.service`. The binary must
+answer `helm-agent --version` and `helm-agent --check` before it replaces
+anything. `HELM_URL` with `HELM_SHA256` installs another tarball.
 
-    tar -czf helm-agent-X.tar.gz -C agent helm_agent.py -C ../install helm-agent.service
-    shasum -a 256 helm-agent-X.tar.gz
+    sh agent-rs/build-release.sh                 # agent-rs/dist/helm-agent-<v>-x86_64-linux-musl.tar.gz
+    ARCH=aarch64 sh agent-rs/build-release.sh    # same for arm64 (emulated: slow on an x86 host)
+
+`helm-release.sh` builds both, pins both hashes in `install.sh` and uploads
+them.
+
+Upgrading from the 2.x (Python) agent: run `install.sh` once by hand. The 2.x
+auto-update script cannot install the binary release and stops without
+changing anything. The Rust agent keeps the same database, env file, pair
+code and paired phones.
 
 ## Uninstall
 
@@ -111,14 +141,20 @@ The script downloads `HELM_URL`, checks `HELM_SHA256`, and extracts
 
 Stops the service, backs up `/var/lib/helm-agent` and `/etc/helm-agent` to
 `/var/backups/helm-agent-<timestamp>` (root only, contains secrets), removes
-the nftables tables the agent created, the route or Caddy file it added,
+every `inet helm-*` nftables table (bans, region block, SSH lock,
+lockdown, guard), a quiet reboot or lockdown expiry the app had scheduled,
+the route or Caddy file it added,
 `jail.local` and `/etc/perimeter` if this installer created them, and the agent files. Caddy and
 CrowdSec are purged only if this installer added them and you confirm.
 Other packages stay.
 
 ## Tests
 
-    sh install/test.sh
+    python install/tests/run.py              # every test, dash like a real `curl | sh`
+    python install/tests/run.py --coverage   # same under `bash -x`, then statement coverage of install.sh
+    sh install/test.sh                       # shellcheck, then the above
 
-Runs shellcheck and `--dry-run` in `ubuntu:24.04` and `debian:12` when
-shellcheck and Docker are available.
+Each test boots its own Debian 12 container with systemd and no network
+(`install/tests/Dockerfile`): real fail2ban, nftables, sshd configuration and
+Caddy; github.com, www.cloudflare.com and get.trivy.dev are served locally
+over https by a test CA; apt-get is a logging shim. Needs Docker and Python 3.

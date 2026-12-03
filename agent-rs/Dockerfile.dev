@@ -1,0 +1,11 @@
+# Build and test image for agent-rs. Linux only: the agent targets Debian 12 / Ubuntu 24.04.
+# MUSL_TARGET is the static release target of the image's own architecture (build-release.sh sets it for aarch64).
+FROM rust:1-bookworm
+ARG MUSL_TARGET=x86_64-unknown-linux-musl
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends musl-tools python3 python3-cryptography sqlite3 nftables iproute2 procps \
+ && rm -rf /var/lib/apt/lists/* \
+ && rustup component add clippy rustfmt \
+ && rustup target add "$MUSL_TARGET"
+ENV CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+WORKDIR /work

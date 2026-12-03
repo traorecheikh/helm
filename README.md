@@ -81,7 +81,8 @@ Release builds read the signing key from `~/.config/helm-release/keystore.proper
 
 ```
 android/   the app (Kotlin, Jetpack Compose)
-agent/     the server agent (Python, one file) and its tests
+agent-rs/  the server agent (Rust, one static binary that also serves the web app), its tests and generated clients
+contract/  the black-box HTTP contract suite run against the agent binary
 install/   the one-line installer
 site/      the website (Vite, React)
 docs/      images
@@ -93,4 +94,4 @@ Helm is young. Coolify support was written against its API documentation and has
 
 ## Licence
 
-The app (`android/`) is source-available under the [Functional Source License](android/LICENSE) (FSL-1.1, Apache-2.0 future licence): read it, run it, modify it, use it for anything except a competing commercial product, and each version becomes Apache-2.0 two years after release. The agent, the installer and the website are [Apache-2.0](agent/LICENSE). See [LICENSE.md](LICENSE.md). The Dokploy and Coolify marks belong to their projects and are shown to identify the integrations.
+The app (`android/`) is source-available under the [Functional Source License](android/LICENSE) (FSL-1.1, Apache-2.0 future licence): read it, run it, modify it, use it for anything except a competing commercial product, and each version becomes Apache-2.0 two years after release. The agent, the installer and the website are [Apache-2.0](agent-rs/LICENSE). See [LICENSE.md](LICENSE.md). The Dokploy and Coolify marks belong to their projects and are shown to identify the integrations.

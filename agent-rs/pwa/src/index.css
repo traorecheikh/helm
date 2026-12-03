@@ -1,0 +1,145 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/schibsted-grotesk/wght.css';
+@import '@fontsource/geist-mono/400.css';
+@import '@fontsource/geist-mono/500.css';
+
+/* Theme tokens from design/pwa-inventory.md (Android theme/Theme.kt), light then dark. */
+@theme inline {
+  --font-sans: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-raise: var(--raise);
+  --color-signal: var(--signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-signal-soft: var(--signal-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-accent: var(--accent);
+  --color-scrim: var(--scrim);
+}
+
+:root {
+  --bg: #faf5f8;
+  --card: #ffffff;
+  --ink: #1c1319;
+  --muted: #64565f;
+  --faint: #7a6d75;
+  --line: #e9e0e6;
+  --raise: #f6edf2;
+  --signal: #d11d90;
+  --signal-ink: #ffffff;
+  --signal-soft: #ffe3f5;
+  --warn: #a54c00;
+  --warn-soft: #ffe9cb;
+  --ok: #007d50;
+  --ok-soft: #cff6e0;
+  --bad: #be2323;
+  --bad-soft: #ffe7e6;
+  --accent: #ffd12e;
+  --scrim: #1c131966;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #100a0e;
+    --card: #1a1217;
+    --ink: #f7f2f5;
+    --muted: #beafb8;
+    --faint: #988b93;
+    --line: #30252c;
+    --raise: #241b21;
+    --signal: #f278b9;
+    --signal-ink: #290520;
+    --signal-soft: #48193b;
+    --warn: #f7ac4d;
+    --warn-soft: #382409;
+    --ok: #56d298;
+    --ok-soft: #0b2e1e;
+    --bad: #f97770;
+    --bad-soft: #3f191a;
+    --scrim: #00000099;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #100a0e;
+  --card: #1a1217;
+  --ink: #f7f2f5;
+  --muted: #beafb8;
+  --faint: #988b93;
+  --line: #30252c;
+  --raise: #241b21;
+  --signal: #f278b9;
+  --signal-ink: #290520;
+  --signal-soft: #48193b;
+  --warn: #f7ac4d;
+  --warn-soft: #382409;
+  --ok: #56d298;
+  --ok-soft: #0b2e1e;
+  --bad: #f97770;
+  --bad-soft: #3f191a;
+  --scrim: #00000099;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes breathe {
+  0% { opacity: 0.4; }
+  40% { opacity: 1; }
+  100% { opacity: 0.4; }
+}
+
+.live-dot {
+  animation: breathe 10s ease-in-out infinite;
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.sheet-in {
+  animation: sheet-up 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot,
+  .sheet-in {
+    animation: none;
+  }
+}

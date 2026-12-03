@@ -1,0 +1,49 @@
+[package]
+name = "helm-agent"
+description = "The Helm agent binary: serves the API, runs the background passes, CLI (reset, selftest, reboot-if-safe, openapi)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "helm-agent"
+path = "src/main.rs"
+
+[features]
+default = ["pwa"]
+# Serve the PWA (pwa/dist, or a placeholder page when it was not built) at /helm/.
+pwa = ["dep:rust-embed", "dep:mime_guess"]
+
+[dependencies]
+helm-core.workspace = true
+helm-access.workspace = true
+helm-shield.workspace = true
+helm-web.workspace = true
+helm-apps.workspace = true
+helm-proxy.workspace = true
+helm-watch.workspace = true
+helm-maint.workspace = true
+helm-ops.workspace = true
+axum.workspace = true
+http.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde_json.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+rust-embed = { workspace = true, optional = true }
+mime_guess = { workspace = true, optional = true }
+
+[dev-dependencies]
+helm-core = { workspace = true, features = ["testing"] }
+tokio.workspace = true
+tower.workspace = true
+http-body-util.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

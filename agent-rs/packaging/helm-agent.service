@@ -1,0 +1,52 @@
+# Helm agent (Rust binary). Installed as /etc/systemd/system/helm-agent.service by install/install.sh.
+#
+# The agent runs as root by design: it drives nftables, the Docker socket, systemd (transient units for apt and
+# reboots), fail2ban and CrowdSec. The sandbox below keeps everything else out of reach:
+#   * the file system is read-only except the agent's own state and the configuration it manages;
+#   * capabilities are limited to what nft, docker, ss and reading other users' logs need;
+#   * apt upgrades and reboots run in their own transient units (systemd-run), outside this sandbox.
+[Unit]
+Description=Helm agent
+Documentation=https://github.com/traorecheikh/helm
+After=network-online.target docker.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/helm-agent/env
+ExecStartPre=-/usr/sbin/nft -f /etc/helm-agent/guard.nft
+ExecStartPre=-/bin/sh -c '[ -e /etc/perimeter/web-limit.off ] || exec /usr/sbin/nft -f /etc/perimeter/web-limit.nft'
+ExecStartPre=-/bin/sh -c '[ ! -e /etc/perimeter/origin-lock.on ] || exec /usr/sbin/nft -f /etc/perimeter/origin-lock.nft'
+ExecStart=/usr/local/bin/helm-agent
+Restart=always
+RestartSec=5
+# SIGTERM: the agent stops accepting, lets open requests finish (10 s) and stops its jobs (5 s).
+KillMode=mixed
+TimeoutStopSec=20
+LimitNOFILE=65536
+TasksMax=1024
+UMask=0077
+
+# File system
+ProtectSystem=strict
+ReadWritePaths=/var/lib/helm-agent /etc/helm-agent -/etc/perimeter -/etc/fail2ban /run
+PrivateTmp=yes
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+
+# Privileges
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN CAP_SYS_PTRACE CAP_KILL CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

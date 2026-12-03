@@ -26,7 +26,7 @@ export const facts = {
   pairing:
     'The installer prints a pairing code (valid 30 minutes). In the app, enter the server address and the code. The first phone becomes the owner; later phones ask and the owner approves.',
   license:
-    'The Android app (android/) is source-available under FSL-1.1-ALv2 (Functional Source License, https://fsl.software): each release converts to Apache-2.0 two years after publication. The agent (agent/), the installer (install/) and this website (site/) are open source under Apache-2.0.',
+    'The Android app (android/) is source-available under FSL-1.1-ALv2 (Functional Source License, https://fsl.software): each release converts to Apache-2.0 two years after publication. The agent (agent-rs/), the installer (install/) and this website (site/) are open source under Apache-2.0.',
   status:
     'Helm is young. Coolify support was written against its API documentation and has not been tried on a live Coolify. The installer is tested in dry-run and shell checks, not yet on a fleet of fresh servers.',
 }

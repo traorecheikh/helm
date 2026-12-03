@@ -1,0 +1,8 @@
+table ip fixtures
+delete table ip fixtures
+table ip fixtures {
+  chain out {
+    type nat hook output priority -100; policy accept;
+    ip daddr 127.0.0.1 tcp dport 443 redirect to :8443
+  }
+}

@@ -56,9 +56,14 @@ class WatchService : LifecycleService() {
         val seen = ArrayDeque<String>()
         var backoff = 2_000L
         val nm = getSystemService(NotificationManager::class.java)
+        var downSince = 0L
         while (true) {
             try {
                 Agent.events(server).collect { raw ->
+                    if (downSince != 0L) {
+                        downSince = 0L
+                        Notifier.outage(this, server.id, if (multi) server.name else null, false, 0)
+                    }
                     if (raw.type == "open") {
                         backoff = 2_000L
                         Tracker.lockdown(this)
@@ -83,6 +88,14 @@ class WatchService : LifecycleService() {
                     Notifier.lostAccess(this)
                     return
                 }
+                // Only a server that stopped answering counts: Offline means this phone lost its own network.
+                // 502/503/504 is the proxy answering for a backend that is gone, which is the same outage.
+                val serverDown = e.kind == ApiError.Kind.Unreachable || (e.kind == ApiError.Kind.Server && e.code in 502..504)
+                if (serverDown && downSince == 0L) downSince = System.currentTimeMillis()
+                if (serverDown) {
+                    val downFor = (System.currentTimeMillis() - downSince) / 60_000
+                    if (downFor >= OUTAGE_MINUTES) Notifier.outage(this, server.id, if (multi) server.name else null, true, downFor.toInt())
+                }
                 nm.notify(ID, Notifier.watching(this, tr(R.string.reconnecting_to_the_server)))
             }
             delay(backoff)
@@ -92,6 +105,7 @@ class WatchService : LifecycleService() {
 
     companion object {
         private const val ID = 1
+        private const val OUTAGE_MINUTES = 2L
 
         fun start(ctx: Context) {
             runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, WatchService::class.java)) }

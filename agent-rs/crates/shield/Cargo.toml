@@ -1,0 +1,64 @@
+[package]
+name = "helm-shield"
+description = "Helm agent: bans, allow list, geo blocking, panic lockdown, perimeter, agent firewall."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Every dependency this module is likely to need is declared now, so Cargo.lock never changes while modules are
+# ported in parallel. Unused ones cost nothing at run time.
+[dependencies]
+helm-core.workspace = true
+helm-apps.workspace = true
+helm-watch.workspace = true
+axum.workspace = true
+http.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+async-stream.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+rusqlite.workspace = true
+reqwest.workspace = true
+regex.workspace = true
+ipnet.workspace = true
+time.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+croner.workspace = true
+hickory-resolver.workspace = true
+x509-parser.workspace = true
+similar.workspace = true
+csv.workspace = true
+flate2.workspace = true
+tar.workspace = true
+nix.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+rand.workspace = true
+subtle.workspace = true
+p256.workspace = true
+percent-encoding.workspace = true
+dashmap.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+helm-core = { workspace = true, features = ["testing"] }
+tokio.workspace = true
+tower.workspace = true
+http-body-util.workspace = true
+pretty_assertions.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

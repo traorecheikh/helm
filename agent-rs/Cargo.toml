@@ -1,0 +1,123 @@
+# Helm agent, Rust rewrite. See ARCHITECTURE.md, CONTRACT.md and OWNERSHIP.md.
+# Build and test ONLY through ./dev.sh (Linux in Docker).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+helm-core = { path = "crates/core" }
+helm-access = { path = "crates/access" }
+helm-shield = { path = "crates/shield" }
+helm-web = { path = "crates/web" }
+helm-apps = { path = "crates/apps" }
+helm-proxy = { path = "crates/proxy" }
+helm-watch = { path = "crates/watch" }
+helm-maint = { path = "crates/maint" }
+helm-ops = { path = "crates/ops" }
+
+# HTTP server
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query", "matched-path", "original-uri", "macros"] }
+hyper = { version = "1.13.0", features = ["http1", "server"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "server", "http1", "server-graceful", "service"] }
+tower = { version = "0.5.3", features = ["util", "limit", "timeout"] }
+tower-http = { version = "0.7.1", features = ["limit", "timeout", "trace", "set-header", "catch-panic", "compression-gzip"] }
+http = "1.6.0"
+http-body = "1.1.0"
+http-body-util = "0.1.5"
+bytes = "1.12.2"
+mime_guess = "2.0.5"
+rust-embed = { version = "8.14.0", features = ["interpolate-folder-path"] }
+
+# Async
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tokio-stream = { version = "0.1.19", features = ["sync", "io-util"] }
+async-stream = "0.3.6"
+futures = "0.3.34"
+
+# Serialization and OpenAPI
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+utoipa = { version = "6.0.0", features = ["axum_extras", "preserve_order"] }
+utoipa-axum = "0.3.0"
+csv = "1.4.0"
+
+# Storage
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+
+# Crypto
+p256 = { version = "0.14.0", features = ["ecdsa", "pkcs8"] }
+sha2 = "0.11.3"
+base64 = "0.23.1"
+hex = "0.4.3"
+rand = "0.10.4"
+subtle = "2.6.1"
+x509-parser = "0.18.1"
+
+# Errors and logs
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Outbound HTTP and DNS
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+# Mozilla roots, used only when the host has no CA store (no ca-certificates package).
+webpki-root-certs = "1"
+hickory-resolver = "0.26.4"
+
+# Concurrent maps, schedules
+dashmap = "6.2.1"
+croner = "5.0.1"
+
+# Text, time, networks, archives
+regex = "1.13.2"
+ipnet = "2.12.3"
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10.4"
+percent-encoding = "2.3.2"
+flate2 = "1.1.11"
+tar = "0.4.46"
+similar = "3.2.1"
+nix = { version = "0.32.0", features = ["fs", "hostname", "signal", "process", "user"] }
+
+# Tests
+tempfile = "3.27.0"
+pretty_assertions = "1.4.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+# panic stays "unwind" (never "abort"): a panicking handler becomes a 500 through CatchPanicLayer.
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[workspace.lints.cargo]
+# Module crates declare every dependency they may need up front (so Cargo.lock never changes during the port).
+unused_dependencies = "allow"

@@ -1,0 +1,62 @@
+{
+  "curve": "P-256",
+  "hash": "SHA-256",
+  "privateKeyScalarHex": "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721",
+  "publicKeyX": "60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6",
+  "publicKeyY": "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299",
+  "publicKeySpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Z5A/4QCLi8maQa6elWKLxk8vGyDC1+n1F3o8KU1EYimQ==",
+  "fingerprint": "5A7A7-8CCA4",
+  "messageFormat": "METHOD\nTARGET\nTIME\nNONCE\nsha256hex(body)",
+  "signatures": [
+    {
+      "method": "GET",
+      "target": "/stats",
+      "time": "1764547200",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "body": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "message": "GET\n/stats\n1764547200\n00112233445566778899aabbccddeeff\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawSignatureHex": "97d17772c241ea940e275f748adc7d338fefc0109dbc75e3eafe1eb146b24d3ef609c0c82c228de8b280afcd3ce3ab4a7d57bda3e79f546f81f8b15b5f547700",
+      "derSignatureBase64": "MEYCIQCX0XdywkHqlA4nX3SK3H0zj+/AEJ28dePq/h6xRrJNPgIhAPYJwMgsIo3osoCvzTzjq0p9V72j559Ub4H4sVtfVHcA"
+    },
+    {
+      "method": "POST",
+      "target": "/shield/ban",
+      "time": "1764547201",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "body": "{\"ip\": \"5.6.7.8\", \"duration\": \"24h\"}",
+      "bodySha256": "f5d0b60aecb05b38fd39a0aab1c08e154b144e4c1af7cc759eebe76bb8d33fe1",
+      "message": "POST\n/shield/ban\n1764547201\n0123456789abcdef0123456789abcdef\nf5d0b60aecb05b38fd39a0aab1c08e154b144e4c1af7cc759eebe76bb8d33fe1",
+      "rawSignatureHex": "d02a69f6c9e950f9fdf47ddd5770abc0e771109dc83da27ab4ad42a07be62a02bfed477ef41d6be7eee3951eb58cdf0359202bea339a8981efaf8c1c1cc82310",
+      "derSignatureBase64": "MEYCIQDQKmn2yelQ+f30fd1XcKvA53EQncg9onq0rUKge+YqAgIhAL/tR370HWvn7uOVHrWM3wNZICvqM5qJge+vjBwcyCMQ"
+    },
+    {
+      "method": "GET",
+      "target": "/events/history?limit=5&x=a%20b",
+      "time": "1764547202",
+      "nonce": "ffeeddccbbaa99887766554433221100",
+      "body": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "message": "GET\n/events/history?limit=5&x=a%20b\n1764547202\nffeeddccbbaa99887766554433221100\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawSignatureHex": "3e79f028892e969ed16fed7defb5adebe3656cbe64a38ac2a0ad74dd3bee734717c5f936974c9d46acb9de0f794a893847cace05d5b845ec80994f6917755ada",
+      "derSignatureBase64": "MEQCID558CiJLpae0W/tfe+1revjZWy+ZKOKwqCtdN077nNHAiAXxfk2l0ydRqy53g95Sok4R8rOBdW4ReyAmU9pF3Va2g=="
+    }
+  ],
+  "rawToDer": [
+    {
+      "case": "r and s with the high bit set (0x00 prefix)",
+      "rawSignatureHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8000000000000000000000000000000000000000000000000000000000000000",
+      "derHex": "3046022100ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0221008000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "case": "leading zero bytes stripped",
+      "rawSignatureHex": "000000000000000000000000000000000000000000000000000000000000000100007f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+      "derHex": "3023020101021e7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+    },
+    {
+      "case": "r = 1, s = 1",
+      "rawSignatureHex": "00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001",
+      "derHex": "3006020101020101"
+    }
+  ]
+}

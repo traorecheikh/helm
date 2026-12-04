@@ -164,6 +164,54 @@ async fn pwa_is_served_without_a_signature() {
     assert_eq!(t.request(Method::POST, "/helm/").body("{}").send().await.status.as_u16(), 401);
 }
 
+/// Behind Traefik's or Caddy's route `https://<domain>/helm/...` the proxy strips `/helm` and says so in
+/// `X-Forwarded-Prefix`: the browser's `/helm/` reaches the agent as `/`. The web app must load there too, and tell
+/// itself (a meta tag) that the API sits under `/helm`; signed requests and API calls never get the shell.
+#[cfg(feature = "pwa")]
+#[tokio::test]
+async fn pwa_is_served_behind_a_prefix_stripping_proxy() {
+    let t = app();
+    const META: &str = "<meta name=\"helm-prefix\" content=\"/helm\">";
+    let proxied = |method: Method, target: &str| t.request(method, target).header("x-forwarded-prefix", "/helm");
+    for target in ["/", "/index.html"] {
+        let r = proxied(Method::GET, target).send().await;
+        assert_eq!(r.status.as_u16(), 200, "{target}");
+        assert!(r.header("content-type").unwrap_or_default().starts_with("text/html"), "{target}");
+        assert_eq!(r.header("cache-control"), Some("no-cache"), "{target}");
+        assert!(r.text().contains(META), "{target}");
+    }
+    // A page load of a client-side route, even one named like an API route, gets the shell.
+    for (target, name, value) in [
+        ("/server/devices", "accept", "text/html,application/xhtml+xml,*/*;q=0.8"),
+        ("/shield", "sec-fetch-mode", "navigate"),
+        ("/stats", "accept", "text/html"),
+    ] {
+        let r = proxied(Method::GET, target).header(name, value).send().await;
+        assert_eq!(r.status.as_u16(), 200, "{target}");
+        assert!(r.text().contains(META), "{target}");
+    }
+    // API calls through the proxy are untouched: unsigned is 401, signed gets JSON even when it accepts HTML,
+    // the public routes answer, and a missing asset is not the shell.
+    assert_eq!(proxied(Method::GET, "/stats").send().await.status.as_u16(), 401);
+    // A signed call is the API's even when it says it accepts HTML (the test host has no /proc: the handler's 500).
+    let r = proxied(Method::GET, "/stats").header("accept", "text/html").signed(&t.owner).send().await;
+    assert!(r.header("content-type").unwrap_or_default().starts_with("application/json"), "{}", r.status);
+    assert!(!r.text().contains(META));
+    assert_eq!(proxied(Method::GET, "/health").send().await.json()["ok"], true);
+    assert_ne!(proxied(Method::GET, "/assets/missing.js").send().await.status.as_u16(), 200);
+    assert_eq!(proxied(Method::POST, "/").body("{}").send().await.status.as_u16(), 401);
+    for target in ["/../stats", "/%2e%2e/stats", "//stats"] {
+        let r = proxied(Method::GET, target).header("accept", "text/html").send().await;
+        assert!(!r.text().contains("\"cpu"), "{target}");
+    }
+    // Without the header (or with another prefix) nothing changes: `/` is the API's, and `/helm/` has no meta tag.
+    assert_eq!(t.request(Method::GET, "/").send().await.status.as_u16(), 401);
+    assert_eq!(t.request(Method::GET, "/").header("x-forwarded-prefix", "/other").send().await.status.as_u16(), 401);
+    let r = t.request(Method::GET, "/helm/").send().await;
+    assert_eq!(r.status.as_u16(), 200);
+    assert!(!r.text().contains("helm-prefix"));
+}
+
 #[tokio::test]
 async fn bare_prefixes_reach_their_handler() {
     // `/devices/`, `/shield/ip/`, `/logs/container/` reach their handler with an empty value, never the 403

@@ -2,7 +2,7 @@
 // every request and sends the language; the agent answers errors as {"error": "..."} (translated when French).
 import createClient, { type Middleware } from 'openapi-fetch'
 import type { components, paths } from './schema'
-import { isPublic, signRequest, type Signer } from './sign'
+import { isPublic, signedTarget, signRequest, type Signer } from './sign'
 
 export type Schemas = components['schemas']
 
@@ -27,11 +27,18 @@ interface Auth {
   lang: string
   /** Called when the agent says this phone is revoked or unknown: the app goes back to pairing. */
   onUnpaired: () => void
-  /** Server prefix when the agent is behind a path (the PWA is served from the agent itself, so none). */
+  /** `/helm` when the page came through a proxy that strips that prefix (Traefik or Caddy at https://<domain>/helm/):
+   * every call goes under it and is signed without it. Empty when the agent serves the page itself. */
   prefix: string
 }
 
-export const auth: Auth = { signer: null, lang: 'en', onUnpaired: () => {}, prefix: '' }
+/** The prefix the agent wrote in the page (`<meta name="helm-prefix">`), only if it is a plain absolute path. */
+export function readPrefix(doc: Document | undefined = typeof document !== 'undefined' ? document : undefined): string {
+  const value = doc?.querySelector('meta[name="helm-prefix"]')?.getAttribute('content') ?? ''
+  return /^(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+$/.test(value) && !value.split('/').includes('..') ? value : ''
+}
+
+export const auth: Auth = { signer: null, lang: 'en', onUnpaired: () => {}, prefix: readPrefix() }
 
 /** Keeps `:` `@` and `/` readable in path parameters, like the Android client: the agent reads the raw path
  * (`/shield/ip/2001:db8::1`, `/coolify/projects/<id>/environments`) without percent-decoding it. */
@@ -43,9 +50,19 @@ export function pathSerializer(pathname: string, params: Record<string, unknown>
   return pathname.replace(/\{([^}]+)\}/g, (_, name: string) => encodePathParam(params[name] ?? ''))
 }
 
-async function prepare(request: Request): Promise<Request> {
+/** The request moved under `prefix` (the URL of a Request cannot change, so it is rebuilt with the same body). */
+async function underPrefix(request: Request, prefix: string): Promise<Request> {
+  const url = new URL(request.url)
+  if (!prefix || url.pathname === prefix || url.pathname.startsWith(`${prefix}/`)) return request
+  url.pathname = prefix + url.pathname
+  const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer()
+  return new Request(url, { method: request.method, headers: request.headers, body, signal: request.signal })
+}
+
+async function prepare(original: Request): Promise<Request> {
+  const request = await underPrefix(original, auth.prefix)
   request.headers.set('Accept-Language', auth.lang)
-  const target = new URL(request.url).pathname
+  const target = signedTarget(request.url, auth.prefix).split('?')[0] ?? ''
   if (!auth.signer || isPublic(target)) return request
   return signRequest(request, auth.signer, auth.prefix)
 }

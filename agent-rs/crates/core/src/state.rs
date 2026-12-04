@@ -107,11 +107,20 @@ pub struct Hooks {
     /// Python `firewall_refresh()`, owned by `helm-shield`: called (in the background) when a signed request comes
     /// from a public address the device never used.
     pub firewall_refresh: OnceLock<Hook>,
+    /// The web app behind a proxy that strips `/helm` (owned by the agent's `pwa` module): asked by the front layer
+    /// before routing, it answers the page loads and static files of the web app and leaves everything else alone.
+    pub web_shell: OnceLock<WebShell>,
 }
+
+/// See [`Hooks::web_shell`]: `Some(response)` to answer the request, `None` to route it as usual.
+pub type WebShell = fn(&http::request::Parts) -> Option<axum::response::Response>;
 
 impl std::fmt::Debug for Hooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Hooks").field("firewall_refresh", &self.firewall_refresh.get().is_some()).finish()
+        f.debug_struct("Hooks")
+            .field("firewall_refresh", &self.firewall_refresh.get().is_some())
+            .field("web_shell", &self.web_shell.get().is_some())
+            .finish()
     }
 }
 

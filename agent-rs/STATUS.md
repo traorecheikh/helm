@@ -1,19 +1,19 @@
 # Helm agent (Rust): status
 
-Version 3.0.1, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
+Version 3.0.2, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
 contract suite (`contract/`) now runs against the Rust binary only, and every behaviour that used to be pinned to
 Python's is either kept (because it is right) or replaced by a better one listed below.
 
-State on 2026-12-03 (3.0.1):
+State on 2026-12-04 (3.0.2):
 
 | Check | Command | Result |
 |---|---|---|
 | Format | `sh agent-rs/dev.sh integ fmt --all -- --check` | clean |
 | Lints | `sh agent-rs/dev.sh integ clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1061 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
-| Contract suite, debug build | `sh contract/run.sh` | 539 passed, 0 failed, 0 xfail (7 min 24 s) |
-| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 538 passed, 1 failed: `test_shield::test_panic_on_and_off` failed an assertion while the emulated aarch64 build loaded the machine (the run took 2 h 25 min); `tests/test_shield.py` alone then passed 71/71 |
-| PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 181/181 unit, 6/6 e2e |
+| Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1062 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
+| Contract suite, debug build | `sh contract/run.sh` | 539 passed, 0 failed, 0 xfail (3.0.1) |
+| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.2, 10 min 43 s) |
+| PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 183/183 unit (3.0.2); 6/6 e2e (3.0.1) |
 | Installer, real systemd (Debian 12 containers) | `python install/tests/run.py` | 7/7 modules pass with the x86_64 release binary and the hardened unit |
 | Installer coverage | `python install/tests/run.py --coverage` | 447/447 statements of `install.sh` (100%) |
 | Generated clients | `sh agent-rs/gen.sh` | `openapi.json` (65 paths, 70 operations), `schema.d.ts`, Kotlin (158 files) |
@@ -24,10 +24,10 @@ Built by `sh agent-rs/build-release.sh` and `ARCH=aarch64 sh agent-rs/build-rele
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,319,480 | `64cd94374e05341777788cf50f9e91c54810c952039642aa42735f6b476fd7e8` |
-| `helm-agent-3.0.1-x86_64-linux-musl.tar.gz` | 9,383,470 | `dd8e7f5a58b06cd1cf8cc72dd2d37ab8cc795dc1da6e43498937b868db809002` |
-| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,379,744 | `6d5b581b7c30e796a49be209d8d453c4084321b982883443b9559eb553772a24` |
-| `helm-agent-3.0.1-aarch64-linux-musl.tar.gz` | 8,604,710 | `1b503a1a87a166bbc1e6231e31bb04d40c37e0e48de789eaa7d3b417e4d1ef8e` |
+| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,352,248 | `844e2d1ac2010e7e6a2a1ed1cc39424acc1ea0957927161e544673108ae820a8` |
+| `helm-agent-3.0.2-x86_64-linux-musl.tar.gz` | 9,398,962 | `a64470dc42e68281b49f7794cc9ac2ec3efc40a61a53fc3aca34b7d8d516db75` |
+| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,445,280 | `d36a9cdec76cea626362b84ae8676a7d49efcc67fe192f195a8588aa77c3a3cc` |
+| `helm-agent-3.0.2-aarch64-linux-musl.tar.gz` | 8,616,663 | `5c89e5a7185e3fea842c4cf8b5a3810cee952666ba822afbe692fc6c39781fcc` |
 
 Each tarball holds `helm-agent` (0755) and `helm-agent.service` (0644), owner 0. x86_64 builds in about 3
 minutes; aarch64 is a native build in an emulated arm64 container and took 27 minutes on this machine. Checked on
@@ -261,6 +261,25 @@ with a `default` response.
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
   save a few MB at some speed cost; not done.
 * The Android app could adopt the generated Kotlin client (`agent-rs/clients/kotlin`); not required.
+
+## 3.0.2
+
+The web app was unreachable behind the installer's own routes. Traefik (`stripPrefix`) and Caddy (`handle_path`)
+remove `/helm` before the agent sees the request, so `https://<domain>/helm/` arrived as an unsigned `GET /` and
+got the API's 401; the agent only served the web app under `/helm/`.
+
+| Problem | Fix |
+|---|---|
+| `https://<domain>/helm/` answered 401 | A request carrying `X-Forwarded-Prefix: /helm` (Traefik sets it; the Caddy route now sends it) gets the web app for `/` and `/index.html`, for a file of the build, and for a page load (`Sec-Fetch-Mode: navigate` or `Accept: text/html`, no extension) — unsigned GETs only. Signed calls, POSTs, missing assets and everything else still go to the API. The shell then carries `<meta name="helm-prefix" content="/helm">`. |
+| The web app's calls would have hit `/stats`, not `/helm/stats` | The PWA reads that meta tag (checked: a path of safe segments, no `..`) and sends every call, typed, raw and SSE, under the prefix; the signature still covers the path without it, as the agent sees it. |
+
+Direct access (`http://<ip>:9311/helm/`) is unchanged and its shell has no meta tag.
+
+Checked on the e2e server (Traefik `stripPrefix /helm` in front of the 3.0.2 release binary): `/helm/`, deep links
+(`/helm/server/devices`, `/helm/shield`), assets, `sw.js` and the manifest load; an unsigned `/helm/stats` is still
+401. A browser paired through `/helm/pair/*`, was approved from the Android app, then made signed calls (`/stats`,
+`/host`, `/shield`, `/dokploy/project.all`, ...) and read the `/events` stream, all 200; reloading `/helm/shield`
+gave the app, while the app's own signed `GET /helm/shield` got JSON.
 
 ## 3.0.1
 

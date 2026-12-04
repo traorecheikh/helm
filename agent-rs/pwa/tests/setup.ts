@@ -43,6 +43,7 @@ beforeEach(() => {
   setLang('en')
   localStorage.clear()
   auth.signer = null
+  auth.prefix = ''
   auth.onUnpaired = () => {}
 })
 afterEach(() => {

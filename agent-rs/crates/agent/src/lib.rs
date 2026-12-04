@@ -52,6 +52,9 @@ pub fn jobs() -> Vec<Job> {
 pub fn register_hooks(state: &AppState) {
     // Set once per process; a second call (tests) keeps the first hook, which is the same function.
     let _ = state.hooks.firewall_refresh.set(helm_shield::firewall_refresh_hook());
+    // The web app behind Traefik's or Caddy's `/helm` route (the proxy strips the prefix).
+    #[cfg(feature = "pwa")]
+    let _ = state.hooks.web_shell.set(pwa::behind_proxy);
     // The reboot planner needs the uptime monitor's last pass to know whether apps are healthy.
     helm_maint::set_monitor_source(state, std::sync::Arc::new(|s: &AppState| helm_watch::monitor_pass(s).0));
 }

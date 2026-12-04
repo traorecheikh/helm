@@ -139,6 +139,9 @@ async fn route_front(state: &AppState, req: Request, next: Next) -> Response {
     if !state.rate.check(&format!("ip:{ip}"), IP_PER_MINUTE) {
         return ApiError::TooMany(SLOW_DOWN.into()).into_response();
     }
+    if let Some(response) = state.hooks.web_shell.get().and_then(|shell| shell(&parts)) {
+        return response;
+    }
     parts.extensions.insert(peer);
     parts.extensions.insert(ClientIp(ip));
     parts.extensions.insert(RawBody(bytes.clone()));

@@ -1,11 +1,11 @@
 import { p256 } from '@noble/curves/nist.js'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { api, auth, call, encodePathParam, rawFetch, rawJson, ApiError, qs } from '@/api/client'
+import { api, auth, call, encodePathParam, rawFetch, rawJson, readPrefix, ApiError, qs } from '@/api/client'
 import { derToRaw, fromBase64 } from '@/api/der'
 import { deviceKey, fingerprint, generateKey, publicKeyB64 } from '@/api/identity'
 import { isPublic, message, newNonce, sha256Hex, signedTarget, signHeaders } from '@/api/sign'
-import { agent } from '@/mocks/agent'
+import { agent, verify } from '@/mocks/agent'
 import { pairAs } from './pair'
 import { server } from './server'
 
@@ -211,5 +211,54 @@ describe('call and rawJson', () => {
   it('qs skips empty values', () => {
     expect(qs({ a: 1, b: '', c: undefined, d: 'x y' })).toBe('?a=1&d=x+y')
     expect(qs({})).toBe('')
+  })
+})
+
+// Behind Traefik or Caddy the agent sits at https://<domain>/helm/: the proxy strips /helm, and the agent's page
+// carries <meta name="helm-prefix" content="/helm">. Calls go under the prefix, signed without it (like Android).
+describe('behind a proxy that strips /helm', () => {
+  /** Stands in for the proxy: records what the browser asked for, strips /helm, then checks the signature the way
+   * the agent does on the path it receives. */
+  function stripProxy(seen: string[]) {
+    return http.all('*/helm/*', async ({ request }) => {
+      const u = new URL(request.url)
+      seen.push(`${request.method} ${u.pathname}${u.search}`)
+      const body = request.method === 'GET' ? undefined : await request.clone().arrayBuffer()
+      const stripped = new Request(`${u.origin}${u.pathname.slice('/helm'.length)}${u.search}`, { method: request.method, headers: request.headers, body })
+      if (request.headers.get('X-Helm-Signature')) await verify(stripped)
+      return HttpResponse.json({ ok: true, version: '3', claimed: true })
+    })
+  }
+
+  it('reads the prefix from the page, and only a plain path', () => {
+    document.head.innerHTML = '<meta name="helm-prefix" content="/helm">'
+    expect(readPrefix(document)).toBe('/helm')
+    for (const bad of ['', 'helm', '//evil.example', 'https://evil.example/helm', '/helm/../x', '/helm/', '/a b']) {
+      document.head.innerHTML = `<meta name="helm-prefix" content="${bad}">`
+      expect(readPrefix(document), bad).toBe('')
+    }
+    document.head.innerHTML = ''
+    expect(readPrefix(document)).toBe('')
+  })
+
+  it('sends typed, raw and public calls under the prefix, signed without it', async () => {
+    const id = await pairAs('owner')
+    auth.signer = { deviceId: id, privateKey: (await deviceKey()).privateKey }
+    auth.prefix = '/helm'
+    const seen: string[] = []
+    server.use(stripProxy(seen))
+    await call(api.GET('/stats'))
+    await call(api.GET('/uptime', { params: { query: { days: 60 } } }))
+    await rawJson('GET', '/dokploy/project.all')
+    const res = await rawFetch('POST', '/dokploy/application.redeploy', { applicationId: 'app-karma' })
+    expect(res.ok).toBe(true)
+    await call(api.GET('/health'))
+    expect(seen).toEqual([
+      'GET /helm/stats',
+      'GET /helm/uptime?days=60',
+      'GET /helm/dokploy/project.all',
+      'POST /helm/dokploy/application.redeploy',
+      'GET /helm/health',
+    ])
   })
 })

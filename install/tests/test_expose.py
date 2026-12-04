@@ -267,6 +267,7 @@ class CaddyTest(ExposeCase):
         self.assertIn("handle_path /helm/* {", site)
         self.assertIn("reverse_proxy 127.0.0.1:9311 {", site)
         self.assertIn("header_up X-Real-Ip {remote_host}", site)
+        self.assertIn("header_up X-Forwarded-Prefix /helm", site, "the agent serves the web app behind the stripped prefix")
         self.assertEqual(self.s.read("/etc/caddy/Caddyfile").splitlines().count(self.IMPORT), 1)
         self.s.sh("caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile")
         self.assertEqual(self.s.active("caddy"), "active")

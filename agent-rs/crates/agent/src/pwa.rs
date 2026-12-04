@@ -84,6 +84,45 @@ fn serve(path: &str) -> Response {
     ApiError::not_found().into_response()
 }
 
+/// The path prefix the installer's proxy routes (Traefik `stripPrefix`, Caddy `handle_path`) remove before the agent
+/// sees a request, and announce in `X-Forwarded-Prefix`.
+pub const PROXY_PREFIX: &str = "/helm";
+
+/// The [`helm_core::state::Hooks::web_shell`] hook. Behind such a proxy the browser's `https://<domain>/helm/...`
+/// arrives here without `/helm`, where the API lives too. An unsigned GET announcing the prefix gets the web app when
+/// it asks for the shell (`/`, `/index.html`), for a file of the build, or loads a page (a client-side route, even
+/// one named like an API route); anything else, signed requests above all, goes to the API as usual.
+pub fn behind_proxy(parts: &http::request::Parts) -> Option<Response> {
+    let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
+    if parts.method != http::Method::GET || header("x-forwarded-prefix") != Some(PROXY_PREFIX) || header("x-helm-signature").is_some() {
+        return None;
+    }
+    let path = parts.uri.path().strip_prefix('/')?;
+    if path.is_empty() || path == "index.html" {
+        return Some(proxied_shell());
+    }
+    if !safe(path) {
+        return None;
+    }
+    if Assets::get(path).is_some() {
+        return Some(serve(path));
+    }
+    let page_load = header("sec-fetch-mode") == Some("navigate") || header("accept").is_some_and(|a| a.contains("text/html"));
+    let last = path.rsplit('/').next().unwrap_or(path);
+    (page_load && !last.contains('.')).then(proxied_shell)
+}
+
+/// The app shell with `<meta name="helm-prefix" content="/helm">`: the web app then sends its calls under the prefix.
+fn proxied_shell() -> Response {
+    let index = Assets::get("index.html").map_or_else(|| PLACEHOLDER.as_bytes().to_vec(), |f| f.data.into_owned());
+    let html = String::from_utf8_lossy(&index);
+    let meta = format!("<meta name=\"helm-prefix\" content=\"{PROXY_PREFIX}\">");
+    let html = if html.contains("<head>") { html.replacen("<head>", &format!("<head>{meta}"), 1) } else { format!("{meta}{html}") };
+    let mut response = file_response(html.into_bytes(), "text/html", "no-cache");
+    response.headers_mut().insert(header::VARY, HeaderValue::from_static("X-Forwarded-Prefix"));
+    response
+}
+
 fn file_response(bytes: Vec<u8>, mime: &str, cache: &'static str) -> Response {
     let mut response = Response::new(Body::from(bytes));
     *response.status_mut() = StatusCode::OK;

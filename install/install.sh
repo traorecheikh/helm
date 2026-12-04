@@ -2,10 +2,10 @@
 # Helm agent installer for Debian and Ubuntu. See install/README.md.
 set -eu
 
-: "${HELM_VERSION:=3.0.1}"
+: "${HELM_VERSION:=3.0.2}"
 # One static agent binary per architecture; helm-release.sh pins both hashes.
-: "${HELM_SHA256_X86_64:=dd8e7f5a58b06cd1cf8cc72dd2d37ab8cc795dc1da6e43498937b868db809002}"
-: "${HELM_SHA256_AARCH64:=1b503a1a87a166bbc1e6231e31bb04d40c37e0e48de789eaa7d3b417e4d1ef8e}"
+: "${HELM_SHA256_X86_64:=a64470dc42e68281b49f7794cc9ac2ec3efc40a61a53fc3aca34b7d8d516db75}"
+: "${HELM_SHA256_AARCH64:=5c89e5a7185e3fea842c4cf8b5a3810cee952666ba822afbe692fc6c39781fcc}"
 # Set both to install another release (the default is the one for this machine's architecture).
 : "${HELM_URL:=}"
 : "${HELM_SHA256:=}"
@@ -452,6 +452,7 @@ $DOMAIN {
 	handle_path /helm/* {
 		reverse_proxy 127.0.0.1:$PORT {
 			header_up X-Real-Ip {remote_host}
+			header_up X-Forwarded-Prefix /helm
 		}
 	}
 }

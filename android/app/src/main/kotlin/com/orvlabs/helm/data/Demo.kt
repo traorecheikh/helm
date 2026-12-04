@@ -2,7 +2,6 @@ package com.orvlabs.helm.data
 
 import com.orvlabs.helm.Str
 import java.time.Instant
-import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -49,7 +48,8 @@ object Demo {
             when (kind) {
                 "ts" -> (at / 1000).toString()
                 "iso" -> "\"${Instant.ofEpochMilli(at)}\""
-                else -> "\"${LocalDate.ofInstant(Instant.ofEpochMilli(at), java.time.ZoneId.systemDefault())}\""
+                // atZone().toLocalDate(), not LocalDate.ofInstant: that one is API 34 and minSdk is 29.
+                else -> "\"${Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}\""
             }
         }
         .replace(status) { m ->

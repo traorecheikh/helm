@@ -1,10 +1,10 @@
 # Helm agent (Rust): status
 
-Version 3.0.3, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
+Version 3.0.4, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
 contract suite (`contract/`) now runs against the Rust binary only, and every behaviour that used to be pinned to
 Python's is either kept (because it is right) or replaced by a better one listed below.
 
-State on 2026-12-04 (3.0.3):
+State on 2026-12-04 (3.0.4):
 
 | Check | Command | Result |
 |---|---|---|
@@ -12,7 +12,7 @@ State on 2026-12-04 (3.0.3):
 | Lints | `sh agent-rs/dev.sh integ clippy --workspace --all-targets --locked -- -D warnings` | clean |
 | Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1062 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
 | Contract suite, debug build | `sh contract/run.sh` | 539 passed, 0 failed, 0 xfail (3.0.1) |
-| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.3, 13 min 39 s) |
+| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.4, 12 min 32 s) |
 | PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 185/185 unit (3.0.3); 6/6 e2e (3.0.1) |
 | Installer, real systemd (Debian 12 containers) | `python install/tests/run.py` | 7/7 modules pass with the x86_64 release binary and the hardened unit |
 | Installer coverage | `python install/tests/run.py --coverage` | 447/447 statements of `install.sh` (100%) |
@@ -24,10 +24,10 @@ Built by `sh agent-rs/build-release.sh` and `ARCH=aarch64 sh agent-rs/build-rele
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,344,056 | `c3088a05eda0e267b1c753090ecf68a2626e41e57f3ce8f31b60fab849792b5b` |
-| `helm-agent-3.0.3-x86_64-linux-musl.tar.gz` | 9,393,972 | `78feaa17ceab4d10a70dd7d560be81a8cfb8e22cf0d8010f545cdd7f22086a34` |
-| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,445,280 | `6be576ea71fff48b4b71eb6a2b940b7acac00772f01ad58c4bf4f92298e901a7` |
-| `helm-agent-3.0.3-aarch64-linux-musl.tar.gz` | 8,621,053 | `a182560a5a384a114603a49b8978087f18b926408a1bf0991abe3908948a1b5d` |
+| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,344,056 | `9a9367eaf966163b3a16a8239fe250027988ceb85637fba3feb246cfa3969687` |
+| `helm-agent-3.0.4-x86_64-linux-musl.tar.gz` | 9,396,055 | `5fcf48aa34b1442affe4d478f5df0e89172e61633f810f56e4564a2caa96545c` |
+| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,379,744 | `976380c3dbae80baa7d3faf98b3fc10be0870bb7507d0e8db974a88fa18c341b` |
+| `helm-agent-3.0.4-aarch64-linux-musl.tar.gz` | 8,616,538 | `d658bde93f3fbaf132a5fb7972592963002c6f5bb9269460ead1c019d25b683f` |
 
 Each tarball holds `helm-agent` (0755) and `helm-agent.service` (0644), owner 0. x86_64 builds in about 3
 minutes; aarch64 is a native build in an emulated arm64 container and took 27 minutes on this machine. Checked on
@@ -261,6 +261,18 @@ with a `default` response.
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
   save a few MB at some speed cost; not done.
 * The Android app could adopt the generated Kotlin client (`agent-rs/clients/kotlin`); not required.
+
+## 3.0.4
+
+Android app only (the agent is unchanged; its tarballs ship because app and agent share GitHub's latest release).
+
+| Problem | Fix |
+|---|---|
+| The phone never offered 3.0.2 or 3.0.3 | The Home banner asked GitHub once per process: Android keeps the app in memory for days, so a release published after the app started was never seen, and a failed ask (offline) was never retried. `data/Releases.kt` now asks at most every 30 minutes while Home is visible and retries a failed ask a minute later. It reads the tag from the `github.com/<repo>/releases/latest` redirect instead of api.github.com (60 calls per hour per IP, which a carrier's shared address can exhaust). `ReleasesTest` covers the tag parsing and version order. |
+| Demo mode crashed on Android 10-13 | `Demo.kt` used `LocalDate.ofInstant` (API 34; minSdk is 29) for date stamps in the demo data; it now uses `Instant.atZone().toLocalDate()`. |
+
+Checked on the emulator: a build labelled 3.0.0 showed "Helm 3.0.3 available"; started with the network off, the
+banner appeared about 50 s after the network came back, without a restart. Unit tests 52/52.
 
 ## 3.0.3
 

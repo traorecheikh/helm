@@ -2,10 +2,10 @@
 # Helm agent installer for Debian and Ubuntu. See install/README.md.
 set -eu
 
-: "${HELM_VERSION:=3.0.2}"
+: "${HELM_VERSION:=3.0.3}"
 # One static agent binary per architecture; helm-release.sh pins both hashes.
-: "${HELM_SHA256_X86_64:=a64470dc42e68281b49f7794cc9ac2ec3efc40a61a53fc3aca34b7d8d516db75}"
-: "${HELM_SHA256_AARCH64:=5c89e5a7185e3fea842c4cf8b5a3810cee952666ba822afbe692fc6c39781fcc}"
+: "${HELM_SHA256_X86_64:=78feaa17ceab4d10a70dd7d560be81a8cfb8e22cf0d8010f545cdd7f22086a34}"
+: "${HELM_SHA256_AARCH64:=a182560a5a384a114603a49b8978087f18b926408a1bf0991abe3908948a1b5d}"
 # Set both to install another release (the default is the one for this machine's architecture).
 : "${HELM_URL:=}"
 : "${HELM_SHA256:=}"

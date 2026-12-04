@@ -1,10 +1,10 @@
 # Helm agent (Rust): status
 
-Version 3.0.2, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
+Version 3.0.3, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
 contract suite (`contract/`) now runs against the Rust binary only, and every behaviour that used to be pinned to
 Python's is either kept (because it is right) or replaced by a better one listed below.
 
-State on 2026-12-04 (3.0.2):
+State on 2026-12-04 (3.0.3):
 
 | Check | Command | Result |
 |---|---|---|
@@ -12,8 +12,8 @@ State on 2026-12-04 (3.0.2):
 | Lints | `sh agent-rs/dev.sh integ clippy --workspace --all-targets --locked -- -D warnings` | clean |
 | Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1062 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
 | Contract suite, debug build | `sh contract/run.sh` | 539 passed, 0 failed, 0 xfail (3.0.1) |
-| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.2, 10 min 43 s) |
-| PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 183/183 unit (3.0.2); 6/6 e2e (3.0.1) |
+| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.3, 13 min 39 s) |
+| PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 185/185 unit (3.0.3); 6/6 e2e (3.0.1) |
 | Installer, real systemd (Debian 12 containers) | `python install/tests/run.py` | 7/7 modules pass with the x86_64 release binary and the hardened unit |
 | Installer coverage | `python install/tests/run.py --coverage` | 447/447 statements of `install.sh` (100%) |
 | Generated clients | `sh agent-rs/gen.sh` | `openapi.json` (65 paths, 70 operations), `schema.d.ts`, Kotlin (158 files) |
@@ -24,10 +24,10 @@ Built by `sh agent-rs/build-release.sh` and `ARCH=aarch64 sh agent-rs/build-rele
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,352,248 | `844e2d1ac2010e7e6a2a1ed1cc39424acc1ea0957927161e544673108ae820a8` |
-| `helm-agent-3.0.2-x86_64-linux-musl.tar.gz` | 9,398,962 | `a64470dc42e68281b49f7794cc9ac2ec3efc40a61a53fc3aca34b7d8d516db75` |
-| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,445,280 | `d36a9cdec76cea626362b84ae8676a7d49efcc67fe192f195a8588aa77c3a3cc` |
-| `helm-agent-3.0.2-aarch64-linux-musl.tar.gz` | 8,616,663 | `5c89e5a7185e3fea842c4cf8b5a3810cee952666ba822afbe692fc6c39781fcc` |
+| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,344,056 | `c3088a05eda0e267b1c753090ecf68a2626e41e57f3ce8f31b60fab849792b5b` |
+| `helm-agent-3.0.3-x86_64-linux-musl.tar.gz` | 9,393,972 | `78feaa17ceab4d10a70dd7d560be81a8cfb8e22cf0d8010f545cdd7f22086a34` |
+| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,445,280 | `6be576ea71fff48b4b71eb6a2b940b7acac00772f01ad58c4bf4f92298e901a7` |
+| `helm-agent-3.0.3-aarch64-linux-musl.tar.gz` | 8,621,053 | `a182560a5a384a114603a49b8978087f18b926408a1bf0991abe3908948a1b5d` |
 
 Each tarball holds `helm-agent` (0755) and `helm-agent.service` (0644), owner 0. x86_64 builds in about 3
 minutes; aarch64 is a native build in an emulated arm64 container and took 27 minutes on this machine. Checked on
@@ -261,6 +261,16 @@ with a `default` response.
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
   save a few MB at some speed cost; not done.
 * The Android app could adopt the generated Kotlin client (`agent-rs/clients/kotlin`); not required.
+
+## 3.0.3
+
+Vite inlined the small font subsets (Geist Mono cyrillic-ext, vietnamese, symbols; some Schibsted Grotesk ranges)
+as `data:` URLs, which the CSP refuses (`font-src 'self'` in the page, `default-src 'self'` in the agent's header):
+the browser console showed one error per subset. `vite.config.ts` now never inlines fonts
+(`build.assetsInlineLimit`), so they are hashed files under `assets/`; the CSP stays strict. `tests/build.test.ts`
+checks the setting and that the last build's CSS has no `data:font`. Checked on the e2e server: no font error after
+a reload. The embedded browser pane of the Claude desktop app refuses every service worker (any script, any scope);
+real Chrome registers `sw.js` behind a Traefik `/helm` route and the page is controlled.
 
 ## 3.0.2
 

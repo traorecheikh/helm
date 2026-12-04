@@ -100,7 +100,14 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
-    build: { outDir: e2e ? 'dist-e2e' : 'dist', sourcemap: false, chunkSizeWarningLimit: 900 },
+    build: {
+      outDir: e2e ? 'dist-e2e' : 'dist',
+      sourcemap: false,
+      chunkSizeWarningLimit: 900,
+      // Fonts stay files: the CSP (font-src 'self', and the agent's header) refuses `data:` fonts, which Vite would
+      // otherwise inline for the small subsets.
+      assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+    },
     preview: { port: 4173, strictPort: true },
     test: {
       environment: 'jsdom',

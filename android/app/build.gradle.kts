@@ -18,8 +18,8 @@ android {
         applicationId = "com.orvlabs.helm"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "3.0.2"
+        versionCode = 8
+        versionName = "3.0.3"
     }
 
     signingConfigs {

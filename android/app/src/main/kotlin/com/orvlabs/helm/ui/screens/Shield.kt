@@ -98,7 +98,7 @@ fun ShieldScreen(nav: NavController, ip: String) {
                 try {
                     block(); err = null
                     if (feel != null) Haptics.fire(feel, key = "shield")
-                } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); err = e.message }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); err = e.message }
                 refresh()
             }
         }

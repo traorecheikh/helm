@@ -164,7 +164,7 @@ internal fun LogsBody(load: Load<Logwatch>) {
     val lw = load.value ?: return
     val s = lw.settings
     ToggleRow(tr(R.string.h_lw_enabled), tr(R.string.h_lw_burst, s.burst), s.enabled) { on ->
-        guard(tr(R.string.h_logwatch)) { scope.launch { try { Ops.setLogwatch(s.burst, on); load.reload() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject) } } }
+        guard(tr(R.string.h_logwatch)) { scope.launch { try { Ops.setLogwatch(s.burst, on); load.reload() } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject) } } }
     }
     if (lw.detections.isEmpty()) return Empty(tr(R.string.h_lw_none))
     lw.detections.forEach { Detection(it) }

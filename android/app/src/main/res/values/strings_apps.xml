@@ -26,4 +26,18 @@
     <string name="svc_backup">Backup</string>
     <string name="svc_no_backup">No backup</string>
     <string name="svc_stop_line">Data kept</string>
+    <string name="svc_delete">Delete</string>
+    <string name="svc_delete_title">Delete %1$s?</string>
+    <string name="svc_delete_line">Removes it from Dokploy with its containers and deploy history. Volumes are kept.</string>
+    <string name="hold_to_delete">Hold to delete</string>
+    <string name="proj_start_all">Start all</string>
+    <string name="proj_stop_all">Stop all</string>
+    <string name="proj_stop_title">Stop everything in %1$s?</string>
+    <plurals name="proj_stop_line">
+        <item quantity="one">%1$d service stops. Data kept</item>
+        <item quantity="other">%1$d services stop. Data kept</item>
+    </plurals>
+    <string name="proj_delete">Delete project</string>
+    <string name="proj_delete_title">Delete project %1$s?</string>
+    <string name="proj_delete_line">The project is empty. This removes it from Dokploy.</string>
 </resources>

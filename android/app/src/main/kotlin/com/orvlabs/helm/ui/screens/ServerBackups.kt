@@ -40,7 +40,7 @@ internal fun BackupsBody(dests: Load<List<Destination>>, snap: Snapshot?) {
                 var n = 0
                 dbs.forEach { s -> Dokploy.one("postgres", s.id).backups.forEach { Dokploy.backupNow(it.backupId); n++ } }
                 msg = (if (n == 0) tr(R.string.no_postgres_database_has_a_backup) else trn(R.plurals.backups_started, n)) to false
-            } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
         }
     }
 
@@ -93,7 +93,7 @@ private fun AddDestination(onDone: () -> Unit) {
                             Dokploy.testDestination(name.trim(), access.trim(), secret.trim(), bucket.trim(), region.trim(), endpoint.trim())
                             Dokploy.createDestination(name.trim(), access.trim(), secret.trim(), bucket.trim(), region.trim(), endpoint.trim())
                             onDone()
-                        } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); err = e.message } finally { busy = false }
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); err = e.message } finally { busy = false }
                     }
                 }
             },

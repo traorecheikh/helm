@@ -32,7 +32,7 @@ val HOME_CARDS = listOf("problems", "meters", "vulns", "mail")
 data class Server(val id: Int, val name: String, val url: String, val deviceId: String, val role: String) {
     val owner get() = role == "owner"
     val demo get() = url == DEMO_URL
-    val host get() = if (demo) tr(R.string.demo_server) else url.removePrefix("https://").substringBefore('/')
+    val host get() = if (demo) tr(R.string.demo_server) else hostOf(url)
 }
 
 data class Config(
@@ -55,7 +55,7 @@ data class Config(
 ) {
     val owner get() = role == "owner"
     val demo get() = url == DEMO_URL
-    val host get() = if (demo) tr(R.string.demo_server) else url.removePrefix("https://").trimEnd('/').substringBefore('/')
+    val host get() = if (demo) tr(R.string.demo_server) else hostOf(url)
 }
 
 object Store {
@@ -96,7 +96,7 @@ object Store {
         val legacy = p[kDevice].orEmpty()
         val url = p[kUrl] ?: Config().url
         return if (legacy.isEmpty()) emptyList()
-        else listOf(Server(0, url.removePrefix("https://").substringBefore('/'), url, legacy, p[kRole] ?: "member"))
+        else listOf(Server(0, hostOf(url), url, legacy, p[kRole] ?: "member"))
     }
 
     private fun toConfig(p: Preferences): Config {
@@ -131,7 +131,7 @@ object Store {
 
     suspend fun savePaired(id: Int, url: String, deviceId: String, role: String) = edit {
         val clean = url.trim().trimEnd('/')
-        val list = readServers(this).filter { it.id != id } + Server(id, clean.removePrefix("https://").substringBefore('/'), clean, deviceId, role)
+        val list = readServers(this).filter { it.id != id } + Server(id, hostOf(clean), clean, deviceId, role)
         this[kServers] = AppJson.encodeToString(list.sortedBy { it.id })
         this[kActive] = id
         remove(kUrl)
@@ -183,3 +183,6 @@ object Store {
 
     suspend fun writeSaved(list: List<SavedAction>) = edit { this[kSaved] = AppJson.encodeToString(list) }
 }
+
+/** The host of a server address, whatever its scheme (debug builds also pair over http:// with a test server). */
+fun hostOf(url: String) = url.substringAfter("://").trimEnd('/').substringBefore('/')

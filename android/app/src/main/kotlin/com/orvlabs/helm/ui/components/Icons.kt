@@ -6,6 +6,7 @@ import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Duotone
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.Trash
 import com.adamglin.phosphoricons.bold.ArrowRight as BoldArrowRight
 import com.adamglin.phosphoricons.bold.CaretLeft as BoldCaretLeft
 import com.adamglin.phosphoricons.bold.MagnifyingGlass as BoldMagnifyingGlass
@@ -59,6 +60,7 @@ import com.adamglin.phosphoricons.duotone.X
 
 object Ph {
     val Home: ImageVector get() = PhosphorIcons.Duotone.House
+    val Trash: ImageVector get() = PhosphorIcons.Regular.Trash
     val HomeFill: ImageVector get() = PhosphorIcons.Fill.FillHouse
     val Pulse: ImageVector get() = PhosphorIcons.Duotone.Pulse
     val Apps: ImageVector get() = PhosphorIcons.Duotone.SquaresFour

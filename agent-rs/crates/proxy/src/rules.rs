@@ -87,8 +87,11 @@ pub static PROXY_POST: LazyLock<HashSet<String>> = LazyLock::new(|| {
             "schedule.runManually",
             "application.cancelDeployment",
             "compose.cancelDeployment",
+            "application.delete",
+            "compose.delete",
+            "project.remove",
         ],
-        &["start", "stop", "reload", "saveEnvironment"],
+        &["start", "stop", "reload", "saveEnvironment", "remove"],
     )
 });
 
@@ -112,8 +115,11 @@ pub static PROXY_OWNER: LazyLock<HashSet<String>> = LazyLock::new(|| {
             "rollback.delete",
             "schedule.runManually",
             "notification.all",
+            "application.delete",
+            "compose.delete",
+            "project.remove",
         ],
-        &["saveEnvironment"],
+        &["saveEnvironment", "remove"],
     )
 });
 
@@ -127,6 +133,14 @@ pub fn proxy_fields(procedure: &str) -> Option<&'static [&'static str]> {
             Some(&["applicationId", "branch", "replicas", "memoryLimit", "memoryReservation", "cpuLimit", "cpuReservation"])
         }
         "compose.update" => Some(&["composeId", "branch"]),
+        "application.delete" => Some(&["applicationId"]),
+        "compose.delete" => Some(&["composeId", "deleteVolumes"]),
+        "project.remove" => Some(&["projectId"]),
+        "postgres.remove" => Some(&["postgresId"]),
+        "mysql.remove" => Some(&["mysqlId"]),
+        "mariadb.remove" => Some(&["mariadbId"]),
+        "mongo.remove" => Some(&["mongoId"]),
+        "redis.remove" => Some(&["redisId"]),
         _ => None,
     }
 }
@@ -352,12 +366,16 @@ mod tests {
                 assert!(PROXY_POST.contains(&format!("{kind}.{action}")));
             }
             assert!(PROXY_OWNER.contains(&format!("{kind}.saveEnvironment")));
+            assert!(PROXY_POST.contains(&format!("{kind}.remove")) && PROXY_OWNER.contains(&format!("{kind}.remove")));
         }
         assert!(PROXY_GET.contains("notification.all") && PROXY_OWNER.contains("notification.all"));
-        assert!(!PROXY_GET.contains("user.all") && !PROXY_POST.contains("project.remove"));
+        for delete in ["application.delete", "compose.delete", "project.remove"] {
+            assert!(PROXY_POST.contains(delete) && PROXY_OWNER.contains(delete), "{delete}");
+        }
+        assert!(!PROXY_GET.contains("user.all") && !PROXY_POST.contains("user.remove") && !PROXY_POST.contains("server.remove"));
         assert_eq!(PROXY_GET.len(), 17 + 5);
-        assert_eq!(PROXY_POST.len(), 32 + 20 - 3, "postgres start, stop and reload are listed twice");
-        assert_eq!(PROXY_OWNER.len(), 15 + 5);
+        assert_eq!(PROXY_POST.len(), 35 + 25 - 3, "postgres start, stop and reload are listed twice");
+        assert_eq!(PROXY_OWNER.len(), 18 + 10);
         let data: Map<String, Value> =
             serde_json::from_value(json!({"applicationId": "a1", "branch": "main", "env": "X", "aaa": 1})).unwrap();
         assert_eq!(extra_fields("application.update", &data).into_iter().collect::<Vec<_>>(), ["aaa", "env"]);

@@ -62,7 +62,7 @@ internal fun DevicesSheet(onDismiss: () -> Unit) {
     val c = H.c
 
     fun act(block: suspend () -> Unit) = scope.launch {
-        try { block(); load.reload() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = e.message }
+        try { block(); load.reload() } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); msg = e.message }
     }
 
     SheetFrame(true, onDismiss) {

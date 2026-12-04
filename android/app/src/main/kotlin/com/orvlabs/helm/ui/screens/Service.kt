@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ServiceScreen(nav: NavController, kind: String, id: String) {
     val st = Repo.state.collectAsStateWithLifecycle().value
+    // The status pill and the Start/Stop button read the shared snapshot: refresh it while this screen is open.
+    EveryWhileVisible(10_000) { Repo.refresh() }
     val snap = st.snap
     val dokploy = st.platform == "dokploy"
     val svc = snap?.service(id)
@@ -89,9 +92,14 @@ private fun Hero(
     val guard = rememberGuard()
     val flash = rememberFlash()
     var stop by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
     val tone = svcTone(status)
+    // Deleting is the owner phone's call (the agent refuses members too), and only Dokploy's API is wired for it.
+    val canDelete = Store.config.collectAsStateWithLifecycle().value?.owner == true && Plat == Dokploy
 
-    fun act(block: suspend () -> Unit) = scope.launch { flash.run { block(); Haptics.confirmLater() } }
+    // After an action the snapshot is stale (it said Running before a stop): reload it so the pill and the
+    // Start/Stop button follow at once.
+    fun act(block: suspend () -> Unit) = scope.launch { flash.run { block(); Haptics.confirmLater() }; Repo.refresh() }
 
     Card(Modifier.padding(top = 4.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -110,8 +118,8 @@ private fun Hero(
             }
             if (lastDeploy != null) RightText(ago(lastDeploy))
         }
-        if (isDb) return@Card
-        Box(Modifier.padding(top = 20.dp)) {
+        // Databases have no build to redeploy, but they start, stop and restart like the rest.
+        if (!isDb) Box(Modifier.padding(top = 20.dp)) {
             SlideToAct(tr(R.string.slide_to_redeploy), {
                 guard(tr(R.string.redeploy, name)) {
                     act {
@@ -122,7 +130,7 @@ private fun Hero(
                 }
             })
         }
-        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = if (isDb) 20.dp else 8.dp), Arrangement.spacedBy(8.dp)) {
             Btn(tr(R.string.restart), {
                 guard(tr(R.string.restart_2, name)) {
                     act {
@@ -134,8 +142,34 @@ private fun Hero(
             if (status == "idle") Btn(tr(R.string.start), { guard(tr(R.string.start_2, name)) { act { Plat.act(kind, id, "start"); flash.say(tr(R.string.starting, name)) } } }, Modifier.weight(1f))
             else Btn(tr(R.string.stop), { stop = true }, Modifier.weight(1f), BtnStyle.Danger)
         }
+        if (canDelete) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 40.dp).press({ delete = true }, tr(R.string.svc_delete)),
+                Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+            ) {
+                Ico(Ph.Trash, size = 16, tint = H.c.bad)
+                Txt(tr(R.string.svc_delete), size = 14, weight = 600, color = H.c.bad)
+            }
+        }
         flash.Show()
     }
+    ConfirmSheet(
+        delete, tr(R.string.svc_delete_title, name), tr(R.string.svc_delete_line), tr(R.string.hold_to_delete),
+        onConfirm = {
+            delete = false
+            guard(tr(R.string.svc_delete_title, name)) {
+                scope.launch {
+                    flash.run {
+                        Dokploy.delete(kind, id)
+                        Haptics.confirmLater()
+                        Repo.refresh()
+                        nav.popBackStack()
+                    }
+                }
+            }
+        },
+        onDismiss = { delete = false },
+    )
     ConfirmSheet(
         stop, tr(R.string.stop_2, name), tr(R.string.svc_stop_line), tr(R.string.keep_holding_to_stop),
         onConfirm = { stop = false; guard(tr(R.string.stop_3, name)) { act { Plat.act(kind, id, "stop"); flash.say(tr(R.string.is_stopping, name)) } } },

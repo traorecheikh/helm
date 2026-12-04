@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
 
 internal fun vulnsVt(v: Vulns): Pair<String, Tone> = when {
     !v.installed -> tr(R.string.srv_off) to Tone.Ring
-    v.at == null -> "–" to Tone.Ring
+    // Never scanned: still shown (its sheet holds the Scan button), not hidden like an empty check.
+    v.at == null -> tr(R.string.aud_scan) to Tone.Ring
     v.fixable.critical > 0 -> "${v.fixable.critical}" to Tone.Signal
     v.fixable.high > 0 -> "${v.fixable.high}" to Tone.Warn
     else -> tr(R.string.ok_word) to Tone.Ok
@@ -128,7 +129,7 @@ internal fun VulnsBody(load: Load<Vulns>) {
         msgAt = at
         msg = null
         scope.launch {
-            try { msg = block()?.let { it to false }; load.reload(); Haptics.confirmLater() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true } finally { busy = null }
+            try { msg = block()?.let { it to false }; load.reload(); Haptics.confirmLater() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true } catch (e: Exception) { com.orvlabs.helm.data.Diag.note("audit: ${e.javaClass.simpleName}: ${e.message?.take(200)}"); Haptics.fire(Feel.Reject); msg = (e.message ?: e.javaClass.simpleName) to true } finally { busy = null }
         }
     }
 

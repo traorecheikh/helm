@@ -93,6 +93,11 @@ internal fun ConnectBody(phase: Int, onPhase: (Int) -> Unit, serverId: Int, addi
             } catch (e: ApiError) {
                 Haptics.fire(Feel.Reject)
                 error = e.message
+            } catch (e: Exception) {
+                // Pairing touches the keystore (key generation, signing): its errors are shown, not a crash.
+                com.orvlabs.helm.data.Diag.note("pair: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+                Haptics.fire(Feel.Reject)
+                error = e.message ?: e.javaClass.simpleName
             } finally {
                 busy = false
             }
@@ -100,7 +105,10 @@ internal fun ConnectBody(phase: Int, onPhase: (Int) -> Unit, serverId: Int, addi
     }
 
     fun check() = run {
-        if (!base.startsWith("https://")) {
+        // Debug builds may also reach the local test server (emulator alias 10.0.2.2) over HTTP; see src/debug's
+        // network_security_config.xml. Release builds accept https:// only.
+        val localTest = com.orvlabs.helm.BuildConfig.DEBUG && base.startsWith("http://10.0.2.2")
+        if (!base.startsWith("https://") && !localTest) {
             error = tr(R.string.helm_only_connects_over_https_start)
             return@run
         }

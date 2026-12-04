@@ -8,6 +8,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 
 @Serializable
 data class Svc(
@@ -51,6 +53,11 @@ data class DokEnv(
     val mongo: List<Svc> = emptyList(),
 ) {
     val all get() = applications + compose + postgres + redis + mysql + mariadb + mongo
+
+    fun map(f: (Svc) -> Svc) = copy(
+        applications = applications.map(f), compose = compose.map(f), postgres = postgres.map(f), redis = redis.map(f),
+        mysql = mysql.map(f), mariadb = mariadb.map(f), mongo = mongo.map(f),
+    )
 }
 
 @Serializable
@@ -180,7 +187,21 @@ object Dokploy : Platform {
         return runCatching { (AppJson.parseToJsonElement(text) as JsonPrimitive).content }.getOrDefault(text).trim('"')
     }
 
-    override suspend fun projects(): List<Project> = apiGet(P + "project.all")
+    // Dokploy 0.31's project.all lists services by id and name only: no appName (which ties a service to its
+    // containers, logs and restarts) and no status for databases. appName never changes, so each is read once from
+    // `<kind>.one` and kept; database status comes from their containers (Repo.refresh).
+    private val appNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    override suspend fun projects(): List<Project> {
+        val list = apiGet<List<Project>>(P + "project.all")
+        val missing = list.flatMap { it.services }.filter { it.appName == null && it.kind.isNotEmpty() && it.id.isNotEmpty() && !appNames.containsKey(it.id) }
+        if (missing.isNotEmpty()) kotlinx.coroutines.coroutineScope {
+            missing.map { s ->
+                async { runCatching { one(s.kind, s.id).appName }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { appNames[s.id] = it } }
+            }.awaitAll()
+        }
+        return list.map { p -> p.copy(environments = p.environments.map { e -> e.map { s -> if (s.appName != null) s else s.copy(appName = appNames[s.id]) } }) }
+    }
     suspend fun health(): Health = apiGet(P + "docker.getServerHealth")
     suspend fun containers(): List<Container> = apiGet(P + "docker.getContainers")
     override suspend fun deployments(): List<Deployment> = apiGet(P + "deployment.allCentralized")
@@ -207,6 +228,22 @@ object Dokploy : Platform {
     }
 
     override suspend fun restart(kind: String, id: String, containers: List<Container>) = containers.forEach { restartContainer(it.containerId) }
+
+    /** Dokploy names deletion `application.delete` and `compose.delete`, but `<db>.remove` for databases. */
+    suspend fun delete(kind: String, id: String) {
+        val procedure = if (kind == "application" || kind == "compose") "delete" else "remove"
+        apiPostIgnore(
+            P + "$kind.$procedure",
+            buildJsonObject {
+                put(idParam(kind), id)
+                // Volumes hold the data: removing the stack never takes them with it.
+                if (kind == "compose") put("deleteVolumes", false)
+            },
+        )
+    }
+
+    /** Dokploy refuses nothing here, but its own UI only deletes an empty project: so does Helm (see ProjectCard). */
+    suspend fun removeProject(projectId: String) = apiPostIgnore(P + "project.remove", buildJsonObject { put("projectId", projectId) })
 
     override suspend fun cancelDeploy(kind: String, id: String) = apiPostIgnore(P + "$kind.cancelDeployment", buildJsonObject { put(idParam(kind), id) })
 

@@ -141,7 +141,7 @@ fun DeployBranch(nav: NavController, kind: String, id: String, detail: Detail?) 
                                 Dokploy.act(kind, id, "deploy")
                                 open = false
                                 nav.navigate(DeployR(kind = kind, id = id, after = t))
-                            } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); err = e.message }
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); err = e.message }
                         }
                     }
                 }, Modifier.padding(top = 16.dp), BtnStyle.Ink, enabled = branch.isNotBlank())

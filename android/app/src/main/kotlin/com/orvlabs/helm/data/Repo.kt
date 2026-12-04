@@ -111,6 +111,20 @@ object Repo {
 
     suspend fun refresh(full: Boolean = false) {
         try {
+            refreshOnce(full)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ApiError) {
+            throw e
+        } catch (e: Exception) {
+            // Timers call this on several screens: an unexpected error is shown like a failed load, never a crash.
+            Diag.note("refresh: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+            _state.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
+        }
+    }
+
+    private suspend fun refreshOnce(full: Boolean) {
+        try {
             val old = _state.value.snap
             val caps = runCatching { Agent.capabilities() }.getOrElse { old?.caps ?: Caps() }
             val platform = caps.pick(_state.value.chosen)
@@ -139,11 +153,12 @@ object Repo {
                 val uptime = async { runCatching { Agent.uptime() }.getOrNull() }
                 val pending = async { if (Store.config.value?.owner == true) runCatching { Agent.devices().pending.size }.getOrNull() else null }
                 _state.update { it.copy(stats = stats.await() ?: it.stats, uptime = uptime.await() ?: it.uptime, pending = pending.await() ?: it.pending) }
+                val boxes = containers.await()
                 Snapshot(
                     at = System.currentTimeMillis(),
-                    projects = projects.await(),
+                    projects = withDbStatus(projects.await(), boxes),
                     health = health.await(),
-                    containers = containers.await(),
+                    containers = boxes,
                     deployments = deployments.await().sortedByDescending { parseTime(it.createdAt) ?: 0 }.take(60),
                     destinations = destinations.await(),
                     caps = caps,
@@ -193,6 +208,20 @@ object Repo {
                 )
             }
         }
+    }
+
+    /** Databases Dokploy lists without a status: running ("done") when one of their containers runs, else stopped. */
+    private fun withDbStatus(projects: List<Project>, containers: List<Container>): List<Project> = projects.map { p ->
+        p.copy(environments = p.environments.map { e ->
+            e.map { s ->
+                if (!s.isDb || s.applicationStatus != null) s
+                else {
+                    val app = s.appName
+                    val up = app != null && containers.any { (it.appName == app || it.name.startsWith(app)) && it.state == "running" }
+                    s.copy(applicationStatus = if (up) "done" else "idle")
+                }
+            }
+        })
     }
 
     fun problems(s: Snapshot, stats: Stats? = null): List<Problem> {

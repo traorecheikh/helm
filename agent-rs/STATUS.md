@@ -1,18 +1,18 @@
 # Helm agent (Rust): status
 
-Version 3.0.0, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
+Version 3.0.1, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
 contract suite (`contract/`) now runs against the Rust binary only, and every behaviour that used to be pinned to
 Python's is either kept (because it is right) or replaced by a better one listed below.
 
-State on 2026-12-03:
+State on 2026-12-03 (3.0.1):
 
 | Check | Command | Result |
 |---|---|---|
 | Format | `sh agent-rs/dev.sh integ fmt --all -- --check` | clean |
 | Lints | `sh agent-rs/dev.sh integ clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1060 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
-| Contract suite, debug build | `sh contract/run.sh` | 535 passed, 0 failed, 0 xfail (9 min 39 s) |
-| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 535 passed, 0 failed, 0 xfail |
+| Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1061 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
+| Contract suite, debug build | `sh contract/run.sh` | 539 passed, 0 failed, 0 xfail (7 min 24 s) |
+| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 538 passed, 1 failed: `test_shield::test_panic_on_and_off` failed an assertion while the emulated aarch64 build loaded the machine (the run took 2 h 25 min); `tests/test_shield.py` alone then passed 71/71 |
 | PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 181/181 unit, 6/6 e2e |
 | Installer, real systemd (Debian 12 containers) | `python install/tests/run.py` | 7/7 modules pass with the x86_64 release binary and the hardened unit |
 | Installer coverage | `python install/tests/run.py --coverage` | 447/447 statements of `install.sh` (100%) |
@@ -24,10 +24,10 @@ Built by `sh agent-rs/build-release.sh` and `ARCH=aarch64 sh agent-rs/build-rele
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,344,056 | `0f8c9ea7c2cc166e5248d951e9bb1d6b1635f292aa0d80f8348f8fe023cfa123` |
-| `helm-agent-3.0.0-x86_64-linux-musl.tar.gz` | 9,394,579 | `13d9fd6f604f10267a64382a3c8c8a7342160e65e315e7e04cee50efb18ed52b` |
-| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,379,744 | `2d8aca5ba0ccfa458a3e202c038d457cc16adee524177906ac55834b5873382b` |
-| `helm-agent-3.0.0-aarch64-linux-musl.tar.gz` | 8,618,523 | `f47c334532eab125bb7b0b6fd8099641eb8705cd1ba729fca3c4ab522432f112` |
+| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,319,480 | `64cd94374e05341777788cf50f9e91c54810c952039642aa42735f6b476fd7e8` |
+| `helm-agent-3.0.1-x86_64-linux-musl.tar.gz` | 9,383,470 | `dd8e7f5a58b06cd1cf8cc72dd2d37ab8cc795dc1da6e43498937b868db809002` |
+| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,379,744 | `6d5b581b7c30e796a49be209d8d453c4084321b982883443b9559eb553772a24` |
+| `helm-agent-3.0.1-aarch64-linux-musl.tar.gz` | 8,604,710 | `1b503a1a87a166bbc1e6231e31bb04d40c37e0e48de789eaa7d3b417e4d1ef8e` |
 
 Each tarball holds `helm-agent` (0755) and `helm-agent.service` (0644), owner 0. x86_64 builds in about 3
 minutes; aarch64 is a native build in an emulated arm64 container and took 27 minutes on this machine. Checked on
@@ -250,7 +250,8 @@ with a `default` response.
   `journalctl -u helm-agent` shows `Read-only file system`; add its path with a `-` prefix in a drop-in
   (`/etc/systemd/system/helm-agent.service.d/override.conf`).
 * The Android changes (server-unreachable alert, battery-optimisation request, atomic save of the ML baselines)
-  shipped in the v2.3 release (APK only, versionCode 5, same signing key as 2.2). The agent stays at v3.0.0.
+  shipped in the v2.3 release (APK only, versionCode 5, same signing key as 2.2).
+* 3.0.1 (agent and APK together, APK versionCode 6, versionName 3.0.1): see "3.0.1" below.
 * App and agent share one "latest release" channel. The app offers an update when the latest tag is newer than
   its own `versionName`, and the agent's auto-update installs that tag's tarballs when they are newer than its
   version. So the next release that carries an agent (3.0.1 or later) must also carry an APK whose
@@ -260,6 +261,32 @@ with a `default` response.
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
   save a few MB at some speed cost; not done.
 * The Android app could adopt the generated Kotlin client (`agent-rs/clients/kotlin`); not required.
+
+## 3.0.1
+
+Found by driving the debug APK on an emulator against a real agent and a real Dokploy 0.31.7 (a Debian 12 container
+with systemd and Docker Swarm), not against fakes:
+
+| Problem | Fix |
+|---|---|
+| Nothing could be deleted from the phone | Owner-only `application.delete`, `compose.delete` (the app always sends `deleteVolumes: false`), `<db>.remove` and `project.remove` in the proxy allowlist, each limited to its id field(s). The app has Delete on a service and Delete project on an empty project, both behind a hold-to-confirm sheet. |
+| Databases always looked stopped, and their Restart, Logs and container dots did nothing | Dokploy 0.31 `project.all` has no `appName` and no database status: the app fills `appName` from `<kind>.one` (cached) and takes a database's status from its running container. |
+| Databases had no Start or Stop | Start, Stop and Restart rows for databases. |
+| No Start all / Stop all for a project | On the project card, Stop all behind a confirmation. |
+| Statuses went stale after an action | Service and Apps screens refresh after each action and every 10 s / 15 s while visible. |
+| "Not found" after Hold to patch | The phone talked to a 2.x (Python) agent that has no `/vulns/fix-host`. A 404 from the agent is now "This server runs an older Helm agent that cannot do this", with the install command. |
+| Crashes: an exception other than `ApiError` (parse errors, keystore errors, bad URL) escaped a coroutine | `Net.send` turns any `RuntimeException` into an `ApiError`; every screen action and loader also catches `Exception` (cancellation rethrown) and records it with `Diag.note`. |
+| The vulnerability Scan button was unreachable before the first scan | Shown when no scan has run. |
+| Env: the keyboard's enter key did not move from Name to Value; a first variable was saved after an empty line | Single-line fields use `ImeAction.Next`; an empty env starts with no lines. |
+| "0 / 0 Running" in green with no service | Neutral count and Idle when nothing runs. |
+
+Live check (`scratchpad` script `live.py`, reusing `contract/helmc` signing and `openapi.json` validation): a device
+paired through `/pair/request` and approved from the app; 28 GET routes answered 200 and every body matched
+`openapi.json`; the 6 owner-only routes answered 403 to the member; the member got 403 for the new deletes and
+`/vulns/fix-host`; `user.remove` stays refused. Emulator flows passed: pair, Start all / Stop all, database
+start/restart/delete, compose logs, env add, redeploy, delete app, delete compose stack, delete project, scan and
+Hold to patch (apt upgraded 6 packages on the server). The generated Kotlin client (`clients/kotlin`) is still not
+used by the app: the app has its own models, which these runs exercised.
 
 ## Verification (2026-12-03)
 

@@ -73,6 +73,10 @@ fun <T> rememberLoad(vararg keys: Any?, fetch: suspend () -> T): Load<T> {
             throw e
         } catch (e: ApiError) {
             if (value == null) error = e.message else stale = true
+        } catch (e: Exception) {
+            // Every screen loads through here: an unexpected failure is a "could not load" line, never a crash.
+            com.orvlabs.helm.data.Diag.note("load: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+            if (value == null) error = e.message ?: e.javaClass.simpleName else stale = true
         } finally {
             busy = false
             loading = false

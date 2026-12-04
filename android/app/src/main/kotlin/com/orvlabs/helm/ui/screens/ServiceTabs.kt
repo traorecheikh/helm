@@ -55,6 +55,13 @@ internal class Flash {
             Haptics.fire(Feel.Reject)
             text = e.message
             bad = true
+        } catch (e: Exception) {
+            // Any other failure of an action (a decode, a platform error) is shown on the button's card instead of
+            // crashing the app: this is the path nearly every action button goes through.
+            com.orvlabs.helm.data.Diag.note("action: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+            Haptics.fire(Feel.Reject)
+            text = e.message ?: e.javaClass.simpleName
+            bad = true
         }
     }
 

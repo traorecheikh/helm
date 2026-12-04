@@ -166,7 +166,7 @@ private fun IpBody(ip: String, a: Attacker?, kit: ShieldKit, trusted: Set<String
 
     fun act(label: String, call: suspend () -> BanState) = guard(label) {
         scope.launch {
-            try { res = call(); err = null } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); err = e.message }
+            try { res = call(); err = null } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); err = e.message }
             load.reload()
             kit.refresh()
         }

@@ -155,7 +155,13 @@ fun Field(
             singleLine = singleLine,
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, autoCorrectEnabled = false,
-                imeAction = if (onSubmit != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Default),
+                // Single-line fields without their own submit move on to the next field (env name -> value, etc.):
+                // with Default the keyboard's enter key did nothing and the next field stayed under the keyboard.
+                imeAction = when {
+                    onSubmit != null -> androidx.compose.ui.text.input.ImeAction.Go
+                    singleLine -> androidx.compose.ui.text.input.ImeAction.Next
+                    else -> androidx.compose.ui.text.input.ImeAction.Default
+                }),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { onSubmit?.invoke() }),
         )
     }

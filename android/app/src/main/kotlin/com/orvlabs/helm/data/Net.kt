@@ -128,10 +128,15 @@ object Net {
 
     fun online(): Boolean = app.getSystemService(ConnectivityManager::class.java).activeNetwork != null
 
-    private fun base() = checkNotNull(Store.config.value).url.trimEnd('/')
+    // No server (a revoke or a reset raced a screen still loading): an error the screen shows, never a crash.
+    private fun base() = Store.config.value?.url?.trimEnd('/')
+        ?: throw ApiError(tr(R.string.err_no_server), ApiError.Kind.Other)
 
     private fun request(base: String, path: String, query: List<Pair<String, String>>): Request.Builder {
-        val url = (base.trimEnd('/') + "/" + path).toHttpUrl().newBuilder()
+        // A half-typed address ("https://") is an error message, not an IllegalArgumentException crash.
+        val parsed = (base.trimEnd('/') + "/" + path).toHttpUrlOrNull()
+            ?: throw ApiError(tr(R.string.that_address_does_not_look_like), ApiError.Kind.Other)
+        val url = parsed.newBuilder()
             .apply { query.forEach { addQueryParameter(it.first, it.second) } }.build()
         return Request.Builder().url(url)
     }
@@ -140,6 +145,11 @@ object Net {
         ApiError(tr(R.string.no_internet_on_this_phone_check), ApiError.Kind.Offline)
     } else {
         ApiError(tr(R.string.the_server_did_not_answer_check), ApiError.Kind.Unreachable)
+    }
+
+    private fun agentRel(r: Response): String {
+        val prefix = serverFor(r.request.url.toString())?.url?.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
+        return r.request.url.encodedPath.removePrefix(prefix)
     }
 
     private fun httpError(r: Response, body: String): ApiError {
@@ -159,7 +169,11 @@ object Net {
                     ?: tr(R.string.the_server_refused_this_phone_pair_2),
                 ApiError.Kind.Auth,
             )
-            detail != null && code in 400..499 -> ApiError(detail, ApiError.Kind.Other)
+            // The agent answers 404 `Not found` for a route it does not have: the server runs an older agent than this
+            // app (2.x has no vulns/fix-host, shield/originlock...). Dokploy and Coolify 404s (a deleted app) pass as they are.
+            code == 404 && !agentRel(r).startsWith("/dokploy/") && !agentRel(r).startsWith("/coolify/") ->
+                ApiError(tr(R.string.err_agent_outdated), ApiError.Kind.Other, code)
+            detail != null && code in 400..499 -> ApiError(detail, ApiError.Kind.Other, code)
             code >= 500 -> ApiError(tr(R.string.the_server_had_a_problem_code, code), ApiError.Kind.Server, code)
             else -> ApiError(tr(R.string.err_other, code), ApiError.Kind.Other)
         }
@@ -212,6 +226,13 @@ object Net {
                 }
             } catch (e: IOException) {
                 throw failure()
+            } catch (e: ApiError) {
+                throw e
+            } catch (e: RuntimeException) {
+                // OkHttp and the platform can throw unchecked errors (a bad header, a security policy): report them
+                // like any failed call instead of letting them crash the screen that asked.
+                Diag.note("net $method $path: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+                throw ApiError(tr(R.string.err_other, e.javaClass.simpleName), ApiError.Kind.Other)
             }
         }
 

@@ -51,7 +51,7 @@ internal fun UpdatesBody(load: Load<Updates>) {
 
     fun run(label: String, ok: String? = null, block: suspend () -> Unit) = guard(label) {
         scope.launch {
-            try { block(); msg = ok?.let { it to false }; load.reload(); Haptics.confirmLater() } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
+            try { block(); msg = ok?.let { it to false }; load.reload(); Haptics.confirmLater() } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
         }
     }
 
@@ -108,7 +108,7 @@ internal fun DiskBody(load: Load<DiskPreview>) {
                 scope.launch {
                     busy = true
                     try { val r = Ops.diskClean(sel.toList()); msg = tr(R.string.h_freed, size(r.freedBytes)) to false; load.reload(); Haptics.confirmLater() }
-                    catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true } finally { busy = false }
+                    catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true } finally { busy = false }
                 }
             }
         },
@@ -159,7 +159,7 @@ internal fun DockerBody(disk: DockerDisk?) {
     fun run(label: String, block: suspend () -> Unit) {
         guard(label) {
             scope.launch {
-                try { block(); msg = tr(R.string.done, label) to false } catch (e: CancellationException) { throw e } catch (e: ApiError) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
+                try { block(); msg = tr(R.string.done, label) to false } catch (e: CancellationException) { throw e } catch (e: Exception) { Haptics.fire(Feel.Reject); msg = (e.message ?: "") to true }
             }
         }
     }

@@ -31,7 +31,7 @@ private fun isEnvLine(l: String) = l.isNotBlank() && !l.trimStart().startsWith("
 @Composable
 internal fun EnvTab(kind: String, id: String, load: Load<Detail>) {
     val detail = load.value
-    var lines by remember(detail) { mutableStateOf(detail?.env.orEmpty().lines()) }
+    var lines by remember(detail) { mutableStateOf(detail?.env.orEmpty().let { if (it.isBlank()) emptyList() else it.lines() }) }
     var revealed by remember { mutableStateOf(setOf<Int>()) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var key by remember { mutableStateOf("") }

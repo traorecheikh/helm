@@ -53,6 +53,9 @@ fun rememberLogStream(key: Any?, open: () -> Flow<LogLine>?): LogStream {
             throw e
         } catch (e: ApiError) {
             error = e.message
+        } catch (e: Exception) {
+            com.orvlabs.helm.data.Diag.note("logs: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+            error = e.message ?: e.javaClass.simpleName
         } finally {
             live = false
         }

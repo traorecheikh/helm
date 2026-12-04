@@ -1105,4 +1105,6 @@
     <string name="tab_home">Home</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_server">Server</string>
+    <string name="err_no_server">No server connected. Pair this phone again.</string>
+    <string name="err_agent_outdated">This server runs an older Helm agent that cannot do this. Update it on the server: curl -fsSL https://traorecheikh.github.io/helm/install.sh | sh</string>
 </resources>

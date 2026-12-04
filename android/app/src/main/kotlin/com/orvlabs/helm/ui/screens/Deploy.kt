@@ -107,7 +107,9 @@ fun DeployScreen(nav: NavController, r: DeployR) {
             }
             missing = dep == null && r.id.isEmpty()
             err = null
-        } catch (e: ApiError) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             err = e.message
         }
     }
@@ -135,7 +137,7 @@ fun DeployScreen(nav: NavController, r: DeployR) {
                 val t = System.currentTimeMillis()
                 Plat.act(d!!.kind, d.serviceId, "redeploy")
                 nav.navigate(DeployR(kind = d.kind, id = d.serviceId, after = t)) { popUpTo<DeployR> { inclusive = true } }
-            } catch (e: CancellationException) { throw e } catch (e: ApiError) { err = e.message }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { err = e.message }
         }
     }
 
@@ -227,7 +229,7 @@ fun DeployScreen(nav: NavController, r: DeployR) {
                 stop = false
                 guard(tr(R.string.dep_stop_title)) {
                     scope.launch {
-                        try { Plat.cancelDeploy(stopKind, stopId) } catch (e: CancellationException) { throw e } catch (e: ApiError) { err = e.message }
+                        try { Plat.cancelDeploy(stopKind, stopId) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = e.message }
                     }
                 }
             },

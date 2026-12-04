@@ -134,17 +134,48 @@ async fn every_database_kind_the_app_shows() {
 }
 
 #[tokio::test]
+async fn deletes_are_the_owners_call() {
+    let (f, t) = setup().await;
+    for (procedure, body) in [
+        ("application.delete", json!({"applicationId": "a1"})),
+        ("compose.delete", json!({"composeId": "c1", "deleteVolumes": false})),
+        ("postgres.remove", json!({"postgresId": "p1"})),
+        ("project.remove", json!({"projectId": "p1"})),
+    ] {
+        let r = t.post(&t.member, &format!("/dokploy/{procedure}"), &body).await;
+        assert_eq!(r.status.as_u16(), 403, "member {procedure}");
+        let before = f.calls().len();
+        let r = t.post(&t.owner, &format!("/dokploy/{procedure}"), &body).await;
+        // Passed through to Dokploy (the fake answers its own status): never the proxy's own 403.
+        assert_ne!(r.status.as_u16(), 403, "owner {procedure}");
+        assert_eq!(f.calls().len(), before + 1, "owner {procedure} reaches Dokploy");
+    }
+    assert_eq!(f.calls().len(), 4);
+    // Nothing but the id rides along with a delete.
+    for (procedure, body) in [
+        ("application.delete", json!({"applicationId": "a1", "env": "X"})),
+        ("postgres.remove", json!({"postgresId": "p1", "env": "X"})),
+        ("redis.remove", json!({"redisId": "r1", "env": "X"})),
+    ] {
+        let r = t.post(&t.owner, &format!("/dokploy/{procedure}"), &body).await;
+        assert_eq!((r.status.as_u16(), r.error()), (403, "These fields cannot be changed from the app: env".to_owned()), "{procedure}");
+    }
+    assert_eq!(f.calls().len(), 4);
+}
+
+#[tokio::test]
 async fn unknown_procedures_are_refused() {
     let (f, t) = setup().await;
     for (method, procedure) in [
         (Method::GET, "user.all"),
-        (Method::POST, "project.remove"),
+        (Method::POST, "user.remove"),
+        (Method::POST, "server.remove"),
         (Method::GET, "application.redeploy"),
         (Method::POST, "application.one"),
         (Method::GET, ""),
         (Method::POST, ""),
         (Method::GET, "application.one%2F..%2Fuser.all"),
-        (Method::PUT, "project.remove"),
+        (Method::PUT, "user.remove"),
         (Method::GET, "project.all/x"),
     ] {
         let r = t.request(method.clone(), &format!("/dokploy/{procedure}")).signed(&t.owner).json(&json!({})).send().await;

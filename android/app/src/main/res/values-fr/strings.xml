@@ -1155,4 +1155,6 @@
     <string name="tab_home">Accueil</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_server">Serveur</string>
+    <string name="err_no_server">Aucun serveur connecté. Appairer ce téléphone à nouveau.</string>
+    <string name="err_agent_outdated">Ce serveur utilise un agent Helm plus ancien qui ne sait pas faire cela. Le mettre à jour sur le serveur : curl -fsSL https://traorecheikh.github.io/helm/install.sh | sh</string>
 </resources>

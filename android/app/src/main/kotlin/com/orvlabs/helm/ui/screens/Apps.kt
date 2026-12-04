@@ -36,22 +36,31 @@ import com.orvlabs.helm.R
 import com.orvlabs.helm.data.Agent
 import com.orvlabs.helm.data.ApiError
 import com.orvlabs.helm.data.LogLine
+import com.orvlabs.helm.data.Dokploy
+import com.orvlabs.helm.data.Plat
 import com.orvlabs.helm.data.Project
+import com.orvlabs.helm.data.Store
 import com.orvlabs.helm.data.Repo
 import com.orvlabs.helm.data.Snapshot
 import com.orvlabs.helm.data.parseTime
 import com.orvlabs.helm.ml.GroupedLogs
 import com.orvlabs.helm.tr
+import com.orvlabs.helm.trn
 import com.orvlabs.helm.ui.*
 import com.orvlabs.helm.ui.components.*
 import com.orvlabs.helm.ui.theme.H
 import com.orvlabs.helm.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
 fun AppsScreen(nav: NavController) {
     val st = Repo.state.collectAsStateWithLifecycle().value
+    // Statuses change under this list (a stop, a deploy from another phone): keep it current while it is shown.
+    EveryWhileVisible(15_000) { Repo.refresh() }
     val snap = st.snap
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -75,9 +84,14 @@ fun AppsScreen(nav: NavController) {
         if (snap == null) return@Screen Txt(tr(R.string.loading), Modifier.padding(top = 18.dp), color = H.c.muted)
         Card(Modifier.padding(top = 14.dp), pad = 20) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
-                DotNum("${svcs.count { it.status == "done" }}", 80, color = if (failing > 0) H.c.ink else H.c.ok)
+                DotNum("${svcs.count { it.status == "done" }}", 80, color = if (failing > 0 || svcs.none { it.status == "done" }) H.c.ink else H.c.ok)
                 Txt("/ ${svcs.size}", Modifier.weight(1f).padding(bottom = 6.dp), size = 20, weight = 600, color = H.c.muted)
-                if (failing > 0) Pill(tr(R.string.apps_failed, failing), Tone.Signal) else Pill(tr(R.string.status_running), Tone.Ok)
+                when {
+                    failing > 0 -> Pill(tr(R.string.apps_failed, failing), Tone.Signal)
+                    // Nothing up (everything stopped, or no service at all): never a green "Running".
+                    svcs.none { it.status == "done" || it.status == "running" } -> Pill(statusWord("idle"), Tone.Ring)
+                    else -> Pill(tr(R.string.status_running), Tone.Ok)
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 18.dp).height(10.dp), Arrangement.spacedBy(3.dp)) {
                 svcs.sortedBy { when (it.status) { "error" -> 0; "running" -> 1; "done" -> 2; else -> 3 } }.forEach { s ->
@@ -99,6 +113,24 @@ private fun ProjectCard(nav: NavController, p: Project, lastBy: Map<String, Long
     val reduce = LocalReduceMotion.current
     val turn by animateFloatAsState(if (open) 90f else 0f, if (reduce) snap() else tween(160), label = "chevron")
     val svcs = p.services
+    val scope = rememberCoroutineScope()
+    val guard = rememberGuard()
+    val flash = rememberFlash()
+    var stopAll by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val owner = Store.config.collectAsStateWithLifecycle().value?.owner == true
+    val stopped = svcs.filter { it.status == "idle" }
+    val live = svcs.filter { it.status != "idle" }
+
+    // Every service at once: one failure does not stop the others, and the first error is what the card shows.
+    suspend fun each(targets: List<com.orvlabs.helm.data.Svc>, action: String) {
+        val failures = coroutineScope {
+            targets.map { s -> async { try { Plat.act(s.kind, s.id, action); null } catch (e: CancellationException) { throw e } catch (e: Exception) { e } } }.awaitAll()
+        }.filterNotNull()
+        Repo.refresh()
+        failures.firstOrNull()?.let { throw it }
+    }
+
     Card(Modifier.padding(top = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).press({ open = !open }, p.name),
@@ -129,7 +161,36 @@ private fun ProjectCard(nav: NavController, p: Project, lastBy: Map<String, Long
         }
         if (svcs.isEmpty()) Txt(tr(R.string.no_services), Modifier.padding(top = 8.dp), size = 14, color = H.c.muted)
         else Li(tr(R.string.logs), left = { Lead { Ico(Ph.Scroll, size = 18, tint = H.c.muted) } }, onClick = onLogs)
+        if (svcs.isNotEmpty()) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+            Btn(tr(R.string.proj_start_all), {
+                guard(tr(R.string.start_2, p.name)) {
+                    scope.launch { flash.run(tr(R.string.starting, p.name)) { each(stopped, "start") } }
+                }
+            }, Modifier.weight(1f), enabled = stopped.isNotEmpty())
+            Btn(tr(R.string.proj_stop_all), { stopAll = true }, Modifier.weight(1f), BtnStyle.Danger, enabled = live.isNotEmpty())
+        }
+        // Like Dokploy's own UI, a project is deleted once it is empty: its services first, each from its own screen.
+        if (svcs.isEmpty() && owner && Plat == Dokploy) {
+            Btn(tr(R.string.proj_delete), { deleting = true }, Modifier.padding(top = 12.dp), BtnStyle.Danger, icon = Ph.Trash)
+        }
+        flash.Show()
     }
+    ConfirmSheet(
+        stopAll, tr(R.string.proj_stop_title, p.name), trn(R.plurals.proj_stop_line, live.size), tr(R.string.keep_holding_to_stop),
+        onConfirm = {
+            stopAll = false
+            guard(tr(R.string.stop_3, p.name)) { scope.launch { flash.run(tr(R.string.is_stopping, p.name)) { each(live, "stop") } } }
+        },
+        onDismiss = { stopAll = false },
+    )
+    ConfirmSheet(
+        deleting, tr(R.string.proj_delete_title, p.name), tr(R.string.proj_delete_line), tr(R.string.hold_to_delete),
+        onConfirm = {
+            deleting = false
+            guard(tr(R.string.proj_delete_title, p.name)) { scope.launch { flash.run { Dokploy.removeProject(p.projectId); Repo.refresh() } } }
+        },
+        onDismiss = { deleting = false },
+    )
 }
 
 @Composable

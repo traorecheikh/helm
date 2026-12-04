@@ -104,7 +104,7 @@ internal fun SavedSection() {
                     states[i] = Run.Done to ""
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: ApiError) {
+                } catch (e: Exception) {
                     Haptics.fire(Feel.Reject)
                     states[i] = Run.Fail to e.message.orEmpty()
                     break

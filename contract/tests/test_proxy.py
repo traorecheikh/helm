@@ -92,12 +92,26 @@ def test_raw_errors_are_not_translated(dk):
     assert r.json == {"message": "Project not found"}
 
 
-@pytest.mark.parametrize("method,procedure", [("GET", "user.all"), ("POST", "project.remove"), ("GET", "application.redeploy"),
+@pytest.mark.parametrize("method,procedure", [("GET", "user.all"), ("POST", "server.remove"), ("GET", "application.redeploy"),
                                               ("POST", "application.one"), ("GET", ""), ("GET", "application.one/x")])
 def test_unknown_procedures_are_refused(dk, method, procedure):
     r = dk.call(method, f"/dokploy/{procedure}", body={} if method == "POST" else None)
     assert (r.status, r.json) == (403, {"error": "This Dokploy action is not allowed from the app"})
-    assert dk.web.seen("/api/user") == [] and calls(dk, "project.remove") == []
+    assert dk.web.seen("/api/user") == [] and calls(dk, "server.remove") == []
+
+
+@pytest.mark.parametrize("procedure,body", [("application.delete", {"applicationId": "a1"}),
+                                            ("compose.delete", {"composeId": "c1", "deleteVolumes": False}),
+                                            ("postgres.remove", {"postgresId": "p1"}), ("project.remove", {"projectId": "pr1"})])
+def test_deletes_are_the_owners_call(dk, procedure, body):
+    dk.web.dokploy(procedure, method="POST", body={"ok": True})
+    r = dk.post(f"/dokploy/{procedure}", body, who="member")
+    assert (r.status, r.json) == (403, {"error": "Only the owner phone can do this"})
+    assert calls(dk, procedure) == []
+    r = dk.post(f"/dokploy/{procedure}", body)
+    assert r.status == 200 and len(calls(dk, procedure)) == 1
+    r = dk.post(f"/dokploy/{procedure}", {**body, "env": "X=1"})
+    assert (r.status, r.json) == (403, {"error": "These fields cannot be changed from the app: env"})
 
 
 def test_bare_prefix(dk):

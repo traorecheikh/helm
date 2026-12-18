@@ -45,6 +45,7 @@ pub fn jobs() -> Vec<Job> {
         Job::every("traffic_pass", 600, 90, traffic_pass),
         // Python serve(): every(60, 30, threat_pass): alerts on attacks in progress.
         Job::every("threat_pass", 60, 30, threat_pass),
+        Job::every("judge_pass", 60, 40, judge_pass),
         // Python warmer(): keeps `web` (120 s) and `probes:7` (300 s) warm, every 8 s.
         Job::every("warm_web", 8, 0, warm),
     ]
@@ -58,6 +59,11 @@ pub async fn traffic_pass(s: AppState) -> ApiResult<()> {
 /// Python `threat_pass()`: see [`attackers::threat_pass`].
 pub async fn threat_pass(s: AppState) -> ApiResult<()> {
     attackers::threat_pass(s).await
+}
+
+/// Life bans: see [`attackers::judge_pass`].
+pub async fn judge_pass(s: AppState) -> ApiResult<()> {
+    attackers::judge_pass(s).await
 }
 
 /// Python `warmer()`'s web keys: `cached("web", 120, web_stats)` and `cached("probes:7", 300, probes(7))`. A failure

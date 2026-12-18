@@ -117,6 +117,12 @@ pub fn real_ip(e: &Entry, cloudflare: &[IpNet]) -> String {
     if !forwarded.is_empty() && helm_core::net::in_networks(&ip, cloudflare) { forwarded } else { ip }
 }
 
+/// `Cf-Ipcountry` only when the client was a Cloudflare edge: a direct client can send any value.
+pub fn cf_country(e: &Entry, cloudflare: &[IpNet]) -> String {
+    let client = e.get("ClientHost").map(py_str).unwrap_or_default();
+    if helm_core::net::in_networks(&client, cloudflare) { helm_core::accesslog::header(e, "Cf-Ipcountry") } else { String::new() }
+}
+
 /// `datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()`; `None` for an impossible
 /// date (Python raised).
 pub fn stamp_unix(ts: &str) -> Option<i64> {

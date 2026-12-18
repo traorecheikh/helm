@@ -174,3 +174,88 @@ async fn ban_watcher_job_stops_on_shutdown() {
     helm_shield::panic_watcher(t.state.clone()).await.unwrap();
     let _: Value = json!(null);
 }
+
+fn seen_now(t: &helm_core::testing::TestApp, device: &str) {
+    let (now, device) = (t.state.unix(), device.to_owned());
+    t.state.db.with(move |con| con.execute("UPDATE devices SET last_seen_at=? WHERE id=?", rusqlite::params![now, device])).unwrap();
+}
+
+fn operators(t: &helm_core::testing::TestApp, ips: &str) {
+    write(&t.state.config.paths.perimeter_file("operators.txt"), ips);
+}
+
+#[tokio::test]
+async fn banned_operator_is_rescued_and_stranger_is_not() {
+    let t = app();
+    fake_nft(&t);
+    let f2b = fake_f2b(&t, &[("8.8.4.4", &["traefik-scan-sn"]), ("198.51.100.66", &["traefik-scan-sn"])]);
+    operators(&t, "8.8.4.4\nnot-an-ip\n");
+    let banned = ["8.8.4.4".to_owned(), "198.51.100.66".to_owned()];
+    let r = helm_shield::alerts::rescue_operators(&t.state, &banned).await.unwrap();
+    assert_eq!((r.lifted, r.held), (vec!["8.8.4.4".to_owned()], vec![]));
+    let f = f2b.lock().unwrap();
+    assert!(f.banned["198.51.100.66"].contains(&"traefik-scan-sn".to_owned()), "a stranger stays banned");
+    assert!(f.banned["8.8.4.4"].is_empty());
+}
+
+#[tokio::test]
+async fn expired_operator_ban_is_left_alone() {
+    let t = app();
+    fake_nft(&t);
+    let f2b = fake_f2b(&t, &[]);
+    operators(&t, "8.8.4.4\n");
+    assert_eq!(helm_shield::alerts::rescue_operators(&t.state, &["8.8.4.4".to_owned()]).await.unwrap(), Default::default());
+    assert!(!f2b.lock().unwrap().calls.iter().any(|c| c.iter().any(|a| a == "unbanip")));
+}
+
+#[tokio::test]
+async fn watcher_rescues_a_phone_banned_by_a_jail() {
+    let t = app();
+    fake_nft(&t);
+    fake_f2b(&t, &[("45.1.1.9", &["sshd"])]);
+    phone(&t, "45.1.1.9", "p1", None);
+    seen_now(&t, "p1");
+    operators(&t, "45.1.1.9\n");
+    let now = t.state.unix();
+    f2b_db(&t, &[("sshd", "45.1.1.9", now, -1, "{}")]);
+    let mut w = BanWatch::start(&t.state).await;
+    w.round(&t.state).await;
+    let (_, data) = published(&t).into_iter().find(|(k, _)| k == "operator_unbanned").unwrap();
+    assert_eq!((data["ip"].as_str(), data["reasonFr"].as_str()), (Some("45.1.1.9"), Some("Adresse d\u{2019}opérateur débannie")));
+}
+
+#[tokio::test]
+async fn deliberate_ban_of_an_operator_is_held_not_lifted() {
+    let t = app();
+    let rules = fake_nft(&t);
+    fake_f2b(&t, &[]);
+    operators(&t, "45.33.2.3\n");
+    helm_shield::bans::ban(&t.state, "45.33.2.3", "owner", "24h").await.unwrap();
+    let r = helm_shield::alerts::rescue_operators(&t.state, &["45.33.2.3".to_owned()]).await.unwrap();
+    assert_eq!((r.lifted, r.held), (vec![], vec!["45.33.2.3".to_owned()]));
+    assert!(rules.lock().unwrap().has("helm-ban", "ban4", "45.33.2.3"), "the owner's ban stays");
+    assert_eq!(manual(&t).await.len(), 1);
+}
+
+#[tokio::test]
+async fn only_a_phone_current_address_is_an_operator() {
+    let t = app();
+    phone(&t, "45.1.1.9", "p1", None);
+    assert!(!helm_core::hostinfo::operator_ips(&t.state).await.unwrap().contains("45.1.1.9"), "silent for an hour: no longer an operator");
+    seen_now(&t, "p1");
+    t.state.db.with(|con| con.execute("INSERT INTO device_ips VALUES('p1', '45.1.1.8', ?)", [t.state.unix()])).unwrap();
+    let ops = helm_core::hostinfo::operator_ips(&t.state).await.unwrap();
+    assert!(ops.contains("45.1.1.9") && !ops.contains("45.1.1.8"), "{ops:?}");
+}
+
+#[tokio::test]
+async fn a_phone_address_alone_never_lifts_an_ssh_jail() {
+    let t = app();
+    fake_nft(&t);
+    let f2b = fake_f2b(&t, &[("45.1.1.9", &["sshd"])]);
+    phone(&t, "45.1.1.9", "p1", None);
+    seen_now(&t, "p1");
+    let r = helm_shield::alerts::rescue_operators(&t.state, &["45.1.1.9".to_owned()]).await.unwrap();
+    assert_eq!((r.lifted, r.held), (vec![], vec!["45.1.1.9".to_owned()]));
+    assert!(f2b.lock().unwrap().banned["45.1.1.9"].contains(&"sshd".to_owned()));
+}

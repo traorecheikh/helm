@@ -114,6 +114,15 @@ pub fn ban_table_rules() -> String {
 /// Timed elements come back as objects (`{"elem": {"val": ...}}`); intervals are skipped. 400 when nft fails or
 /// answers something that is not nftables JSON.
 pub async fn firewall_banned(s: &AppState) -> ApiResult<BTreeSet<String>> {
+    banned_in_tables(s, false).await
+}
+
+/// Addresses in Helm's own ban table only: bans made on purpose (app, perimeter script, judge), never fail2ban's.
+pub async fn helm_banned(s: &AppState) -> ApiResult<BTreeSet<String>> {
+    banned_in_tables(s, true).await
+}
+
+async fn banned_in_tables(s: &AppState, helm_only: bool) -> ApiResult<BTreeSet<String>> {
     let bad_json = |e: serde_json::Error| ApiError::bad(e.to_string());
     let listing: Value = serde_json::from_str(&s.runner.must(&["nft", "-j", "list", "tables"], 30).await?).map_err(bad_json)?;
     let items = listing.get("nftables").and_then(Value::as_array).ok_or_else(|| ApiError::bad("'nftables'"))?;
@@ -122,7 +131,7 @@ pub async fn firewall_banned(s: &AppState) -> ApiResult<BTreeSet<String>> {
         if let Some(table) = t.get("table") {
             let name = table.get("name").and_then(Value::as_str).unwrap_or_default();
             let family = table.get("family").and_then(Value::as_str).unwrap_or_default();
-            if name.starts_with("f2b") || name == BAN_TABLE {
+            if name == BAN_TABLE || (!helm_only && name.starts_with("f2b")) {
                 tables.push((family.to_owned(), name.to_owned()));
             }
         }

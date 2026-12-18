@@ -1016,7 +1016,7 @@ async fn threat_pass_alerts_go_through_shields_rate_limit() {
     zones(&t, &["fr"]);
     t.runner.on(&["nft", "-j", "list", "tables"], r#"{"nftables": []}"#);
     see(&t, "FR", t.state.now());
-    write_log(&t, vec![hit().path("/.env").ago(10.0).into()]);
+    write_log(&t, vec![hit().path("/.env").status(404).ago(10.0).into()]);
     let threats = |t: &helm_core::testing::TestApp| events(t).into_iter().filter(|e| e.get("kind") == Some(&json!("threat"))).count();
     if helm_web::threat_pass(t.state.clone()).await.is_err() {
         return; // shield's firewall_banned is not ported in this build

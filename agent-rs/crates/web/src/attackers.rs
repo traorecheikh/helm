@@ -3,7 +3,7 @@
 
 use crate::dto;
 use crate::logline;
-use crate::patterns::{SCANNER, SUSPECT_PATH, matches};
+use crate::patterns::{ASSET, ATTACK_PATH, ATTACK_TOOL_UA, HUMAN_FETCHER, SCANNER, SCANNER_UA, STRONG_ATTACK_PATH, SUSPECT_PATH, matches};
 use helm_core::prelude::*;
 use ipnet::IpNet;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -25,7 +25,7 @@ pub struct IpTraffic {
     pub statuses: Map<String, Value>,
     /// Host of the newest request (80 chars).
     pub host: String,
-    /// `Cf-Ipcountry` of the newest request, else the zone lists' country.
+    /// `Cf-Ipcountry` of the newest request when it came through Cloudflare, else the zone lists' country.
     pub country: String,
     /// User agent of the newest request (120 chars).
     pub agent: String,
@@ -37,6 +37,21 @@ pub struct IpTraffic {
     pub denied: i64,
     /// Top 5 paths.
     pub top_paths: Vec<dto::PathCount>,
+    /// Distinct attack paths that count as life-ban evidence: a scanner User-Agent, or `Sec-Fetch-Site` none or
+    /// same-origin.
+    pub attacks: i64,
+    /// Distinct attack paths without that proof of intent (a page elsewhere can make a browser request them).
+    pub browser_attacks: i64,
+    /// Evidence attack paths answered 2xx.
+    pub leaks: i64,
+    /// Attack paths answered 2xx, whatever the headers.
+    pub exposed: i64,
+    /// `/v1/` requests answered 2xx.
+    pub api: i64,
+    /// Static assets answered 2xx or 3xx.
+    pub assets: i64,
+    /// Requests that reached the server without the CDN.
+    pub direct: i64,
 }
 
 impl IpTraffic {
@@ -73,6 +88,8 @@ pub async fn exclusions(state: &AppState) -> ApiResult<Exclusions> {
 
 struct Building {
     row: IpTraffic,
+    attack_paths: HashSet<String>,
+    browser_paths: HashSet<String>,
     stamp: String,
     paths: Vec<(String, i64)>,
     path_at: HashMap<String, usize>,
@@ -110,13 +127,22 @@ where
                         hits: 0,
                         statuses: Map::new(),
                         host: logline::cut(&logline::text(&e, "RequestHost"), 80),
-                        country: helm_core::accesslog::header(&e, "Cf-Ipcountry"),
+                        country: logline::cf_country(&e, cloudflare),
                         agent: logline::cut(&helm_core::accesslog::header(&e, "User-Agent"), 120),
                         last_seen: 0,
                         probes: 0,
                         denied: 0,
                         top_paths: Vec::new(),
+                        attacks: 0,
+                        browser_attacks: 0,
+                        leaks: 0,
+                        exposed: 0,
+                        api: 0,
+                        assets: 0,
+                        direct: 0,
                     },
+                    attack_paths: HashSet::new(),
+                    browser_paths: HashSet::new(),
                     stamp: ts.clone(),
                     paths: Vec::new(),
                     path_at: HashMap::new(),
@@ -127,6 +153,21 @@ where
         };
         let Some(b) = per.get_mut(i) else { continue };
         b.row.hits += 1;
+        let ok = (200..300).contains(&status);
+        let attack = matches(&ATTACK_PATH, &path);
+        // Fail closed: a page elsewhere can make a browser request attack paths, even without a Referer, and a
+        // browser's own headers prove nothing. Only a dedicated attack tool's User-Agent is evidence.
+        let intent = matches(&ATTACK_TOOL_UA, &helm_core::accesslog::header(&e, "User-Agent"));
+        b.row.exposed += i64::from(attack && ok);
+        if attack && intent && matches(&STRONG_ATTACK_PATH, &path) {
+            b.attack_paths.insert(path.clone());
+            b.row.leaks += i64::from(ok);
+        } else if attack {
+            b.browser_paths.insert(path.clone());
+        }
+        b.row.api += i64::from(path.starts_with("/v1/") && ok);
+        b.row.assets += i64::from(matches(&ASSET, &path) && (200..400).contains(&status));
+        b.row.direct += i64::from(e.get("ClientHost").map(logline::py_str).is_some_and(|c| c == ip));
         let slot = b.row.statuses.entry(status.to_string()).or_insert(json!(0));
         *slot = json!(slot.as_i64().unwrap_or(0) + 1);
         match b.path_at.get(&path) {
@@ -147,6 +188,8 @@ where
     per.into_iter()
         .map(|mut b| {
             b.row.last_seen = logline::stamp_unix(&b.stamp).unwrap_or(0);
+            b.row.attacks = b.attack_paths.len() as i64;
+            b.row.browser_attacks = b.browser_paths.len() as i64;
             if b.row.country.is_empty() {
                 b.row.country = geo.local_country(&b.row.ip);
             }
@@ -355,10 +398,155 @@ pub async fn threat_pass(state: AppState) -> ApiResult<()> {
         let Ok(mut map) = seen.0.lock() else { return Err(ApiError::internal("country_seen lock poisoned")) };
         country_spikes(&per, &mut map, &never_block, now)
     };
+    // Unknown hosts (a made-up Host header) never reach the phone; if the routes cannot be read, no alert.
+    let known = helm_watch::uptime::routed_hosts(&state).await.unwrap_or_default();
+    exposure_alerts(&state, &per, &known, now);
     let banned: HashSet<String> = crate::shield_io::shield(&state).firewall_banned(&state).await?.into_iter().collect();
     let nets = helm_core::hostinfo::owner_networks(&state).await?;
     batch.extend(address_threats(&per, &banned, &nets));
     crate::shield_io::shield(&state).emit(&state, batch);
+    Ok(())
+}
+
+const EXPOSURE_ALERTS_PER_PASS: usize = 5;
+
+/// When each site last raised an exposure alert.
+#[derive(Debug, Default)]
+pub struct ExposureSeen(pub Mutex<HashMap<String, f64>>);
+
+/// One alert per site and hour when it answers an attack path with 2xx. Published directly, not through `emit`:
+/// its per-address deduplication would hide the address alerts.
+pub fn exposure_alerts(state: &AppState, per: &[IpTraffic], known: &[String], now: f64) {
+    // The Host header is the client's: normalised, and at most EXPOSURE_ALERTS_PER_PASS alerts, so made-up hosts
+    // cannot flood the phone.
+    let mut per_host: Vec<(String, i64)> = Vec::new();
+    for r in per.iter().filter(|r| r.exposed > 0) {
+        let host = r.host.split(':').next().unwrap_or_default().trim_end_matches('.').to_lowercase();
+        if !known.iter().any(|k| k.eq_ignore_ascii_case(&host)) {
+            continue;
+        }
+        match per_host.iter_mut().find(|(h, _)| *h == host) {
+            Some((_, n)) => *n += r.exposed,
+            None => per_host.push((host, r.exposed)),
+        }
+    }
+    let seen = state.module::<ExposureSeen>();
+    let Ok(mut seen) = seen.0.lock() else { return };
+    seen.retain(|_, at| now - *at < 86_400.0);
+    let mut sent = 0;
+    for (host, n) in per_host {
+        let host = host.as_str();
+        if sent >= EXPOSURE_ALERTS_PER_PASS {
+            break;
+        }
+        if now - seen.get(host).copied().unwrap_or(f64::NEG_INFINITY) < 3600.0 {
+            continue;
+        }
+        seen.insert(host.to_owned(), now);
+        let data = ev(
+            "threat",
+            &format!("{host} answered an attack path with 2xx"),
+            &format!("{n} requests in 5 min: check what the site exposes"),
+            &format!("{host} a répondu 2xx sur un chemin d\u{2019}attaque"),
+            &format!("{n} requêtes en 5 min : vérifiez ce que le site expose"),
+            json!({}),
+        );
+        state.publish("system", data, false);
+        sent += 1;
+    }
+}
+
+/// Score bar of a life ban.
+pub const LIFE_BAN_SCORE: i64 = 8;
+/// Senegalese mobile addresses sit behind carrier NAT: one ban reaches many subscribers.
+pub const LIFE_BAN_SCORE_SN: i64 = 14;
+
+/// The judge's weighing of one address.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verdict {
+    /// Total score.
+    pub score: i64,
+    /// Bar the score must reach.
+    pub bar: i64,
+    /// Ban for life.
+    pub life: bool,
+    /// Signed reasons (`+4 1 attack paths`).
+    pub why: Vec<String>,
+}
+
+/// Weighs the evidence of one address; a life ban needs an unambiguous attack path and a score at the bar.
+pub fn judge(r: &IpTraffic, past_bans: i64, probably_you: bool) -> Verdict {
+    let (mut score, mut why) = (0, Vec::new());
+    let mut add = |points: i64, reason: String| {
+        score += points;
+        why.push(format!("{points:+} {reason}"));
+    };
+    if r.attacks > 0 {
+        add(4 + 2 * (r.attacks.min(6) - 1), format!("{} attack paths", r.attacks));
+    }
+    if r.leaks > 0 {
+        add(6, "an attack path answered 2xx".into());
+    }
+    if matches(&SCANNER_UA, &r.agent) {
+        add(2, "scanner or bare client".into());
+    }
+    if r.direct > 0 && r.attacks > 0 {
+        add(2, "bypassed the CDN".into());
+    }
+    if r.hits >= 10 && r.status_count("404") as f64 >= 0.8 * r.hits as f64 {
+        add(2, "mostly 404".into());
+    }
+    if past_bans > 0 {
+        add(2 * past_bans.min(3), format!("banned {past_bans}× before"));
+    }
+    if matches(&HUMAN_FETCHER, &r.agent) {
+        add(-8, "assistant reading for a person".into());
+    }
+    if r.api > 0 {
+        add(-6, "real API client".into());
+    }
+    if r.assets >= 3 {
+        add(-3, "loaded the site like a browser".into());
+    }
+    let bar = if r.country == "SN" { LIFE_BAN_SCORE_SN } else { LIFE_BAN_SCORE };
+    let life = r.attacks > 0 && !probably_you && score >= bar;
+    Verdict { score, bar, life, why }
+}
+
+/// Every 60 s: bans for life the addresses of the last 15 minutes the [`judge`] condemns, never an operator, an
+/// owner's network or an address already banned.
+pub async fn judge_pass(state: AppState) -> ApiResult<()> {
+    let owners = helm_core::hostinfo::owner_networks(&state).await?;
+    let operators = helm_core::hostinfo::operator_ips(&state).await?;
+    let sh = crate::shield_io::shield(&state);
+    let mut banned: HashSet<String> = sh.firewall_banned(&state).await?.into_iter().collect();
+    if sh.crowdsec_installed(&state) {
+        banned.extend(sh.crowdsec_decisions(&state).await?.iter().filter_map(|d| d.get("ip")).map(logline::py_str));
+    }
+    for r in access_by_ip_now(&state, 15).await? {
+        if banned.contains(&r.ip) || operators.contains(&r.ip) || r.attacks == 0 || helm_core::net::in_networks(&r.ip, &owners) {
+            continue;
+        }
+        // Same refusals as a manual ban: phones, this server, Cloudflare, private and never-blocked addresses.
+        if helm_shield::bans::ban_protected(&state, &r.ip, "").await?.is_some() {
+            continue;
+        }
+        let past = helm_shield::f2b_bans(&state, None, Some(&r.ip), false).await?.len() as i64;
+        let v = judge(&r, past, false);
+        if !v.life {
+            continue;
+        }
+        if let Err(e) = helm_shield::bans::ban(&state, &r.ip, "judge", "permanent").await {
+            tracing::warn!("judge ban {}: {e}", r.ip);
+            continue;
+        }
+        let detail = format!("score {}/{}: {}", v.score, v.bar, v.why.join(", "));
+        state.audit("judge", "life_ban", format!("{} {detail}", r.ip), &r.ip).await?;
+        let data = json!({"id": format!("judge-{}", r.ip), "ip": r.ip, "source": "judge", "reason": detail, "reasonFr": detail});
+        if let Value::Object(map) = data {
+            state.publish("ban", map, false);
+        }
+    }
     Ok(())
 }
 
@@ -399,7 +587,7 @@ where
                     n429: 0,
                     at,
                     host: logline::cut(&logline::text(&e, "RequestHost"), 80),
-                    country: helm_core::accesslog::header(&e, "Cf-Ipcountry"),
+                    country: logline::cf_country(&e, cloudflare),
                 });
                 index.insert(ip, rows.len() - 1);
                 rows.len() - 1

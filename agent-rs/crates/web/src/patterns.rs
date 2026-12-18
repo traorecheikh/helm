@@ -26,6 +26,40 @@ pub static SCANNER: LazyLock<Option<Regex>> = LazyLock::new(|| {
 pub static SUSPECT_PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile(r"(?i)/(admin|identities|ops|kratos)(/|\n?\z)|/debug/pprof|/\.env|/\.git|/wp-|phpmyadmin|actuator"));
 
+/// Unambiguous attack probes: no visitor, integrator or crawler asks for these (life-ban evidence).
+/// The part of ATTACK_PATH no real site serves: only these can lead to a life ban (`.php` or `/wp-admin` may be a
+/// genuine WordPress or PHP site).
+pub static STRONG_ATTACK_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile(concat!(
+        r"(?i)/\.(env|git|aws|ssh|svn|htpasswd)\b|/vendor/phpunit|boaform|hnap1|/(backup|dump)\.(zip|sql|tar)|",
+        r"\.\./|%2e%2e|/etc/passwd"
+    ))
+});
+
+pub static ATTACK_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile(concat!(
+        r"(?i)/\.(env|git|aws|ssh|svn|htpasswd|ds_store)\b|wp-login|/wp-(admin|content|includes)|xmlrpc\.php|\.php\b|phpmyadmin|/pma/|",
+        r"cgi-bin|/vendor/phpunit|/actuator|boaform|hnap1|/owa/|/solr/|/(backup|dump)\.(zip|sql|tar)|\.\./|%2e%2e|/etc/passwd|/debug/pprof"
+    ))
+});
+
+/// Static assets a browser loads with a page.
+pub static ASSET: LazyLock<Option<Regex>> = LazyLock::new(|| compile(r"(?i)\.(js|css|woff2?|png|svg|webp|ico)\n?\z"));
+
+/// Scanners and bare HTTP clients; a browser cannot send these User-Agents.
+pub static SCANNER_UA: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile(r"(?i)zgrab|masscan|nmap|nuclei|sqlmap|nikto|gobuster|dirbuster|ffuf|wpscan|l9explore|python-requests|go-http-client|^curl/|^$")
+});
+
+/// Dedicated attack tools only: the life-ban evidence. Generic clients (curl, python-requests, Go) are what
+/// integrators use too, so they never prove intent on their own.
+pub static ATTACK_TOOL_UA: LazyLock<Option<Regex>> =
+    LazyLock::new(|| compile(r"(?i)zgrab|masscan|nmap|nuclei|sqlmap|nikto|gobuster|dirbuster|ffuf|wpscan|l9explore"));
+
+/// AI assistants fetching a page for a person.
+pub static HUMAN_FETCHER: LazyLock<Option<Regex>> =
+    LazyLock::new(|| compile(r"(?i)GitHubCopilot|ChatGPT-User|Claude-User|Perplexity-User|MistralAI-User"));
+
 static DOMAIN_RE: LazyLock<Option<Regex>> = LazyLock::new(|| compile(r"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"));
 
 /// Python `DOCKER_PORT`: `[bind:]first[-last]->x[-y]/proto` in `docker ps` / `docker service ls` `Ports`.
@@ -148,6 +182,7 @@ mod tests {
     #[test]
     fn every_pattern_compiles() {
         assert!(SCANNER.is_some() && SUSPECT_PATH.is_some() && DOMAIN_RE.is_some() && DOCKER_PORT.is_some());
+        assert!(ATTACK_PATH.is_some() && ASSET.is_some() && SCANNER_UA.is_some() && HUMAN_FETCHER.is_some());
         assert_eq!(PROBE_RX.len(), PROBE_CATEGORIES.len() - 1);
     }
 

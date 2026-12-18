@@ -170,5 +170,8 @@ fn jobs_match_python_intervals() {
         })
         .collect();
     let s = Duration::from_secs;
-    assert_eq!(got, [("traffic_pass", s(600), s(90)), ("threat_pass", s(60), s(30)), ("warm_web", s(8), s(0))]);
+    assert_eq!(
+        got,
+        [("traffic_pass", s(600), s(90)), ("threat_pass", s(60), s(30)), ("judge_pass", s(60), s(40)), ("warm_web", s(8), s(0))]
+    );
 }

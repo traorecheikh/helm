@@ -120,7 +120,7 @@ pub async fn phone_ips(state: &AppState) -> Result<Vec<String>, ApiError> {
             for ip in stmt.query_map([since], |r| r.get::<_, Option<String>>(0))? {
                 out.extend(ip?);
             }
-            let mut stmt = con.prepare("SELECT last_ip FROM devices WHERE revoked=0 AND last_ip IS NOT NULL")?;
+            let mut stmt = con.prepare("SELECT last_ip FROM devices WHERE revoked=0 AND role='owner' AND last_ip IS NOT NULL")?;
             for ip in stmt.query_map([], |r| r.get::<_, Option<String>>(0))? {
                 out.extend(ip?);
             }
@@ -129,6 +129,25 @@ pub async fn phone_ips(state: &AppState) -> Result<Vec<String>, ApiError> {
         .await?;
     let set: BTreeSet<String> = found.into_iter().filter(|ip| ip_or_none(ip).as_deref() == Some(ip.as_str())).collect();
     Ok(set.into_iter().collect())
+}
+
+/// The people running this server, never to be banned: each paired phone's current address (`last_ip`, not its
+/// 7-day history) and `PERIMETER/operators.txt` (one address per line, recent SSH key logins, written by the
+/// perimeter's systemd timer). A missing file adds nothing.
+pub async fn operator_ips(state: &AppState) -> Result<BTreeSet<String>, ApiError> {
+    // A phone silent for an hour no longer vouches for its last address (it may now belong to someone else).
+    let since = state.unix() - 3_600;
+    let phones: Vec<String> = state
+        .db
+        .call(move |con| {
+            let mut stmt =
+                con.prepare("SELECT last_ip FROM devices WHERE revoked=0 AND role='owner' AND last_ip IS NOT NULL AND last_seen_at > ?")?;
+            let rows = stmt.query_map([since], |r| r.get::<_, String>(0))?;
+            rows.collect()
+        })
+        .await?;
+    let text = std::fs::read_to_string(state.config.paths.perimeter_file("operators.txt")).unwrap_or_default();
+    Ok(phones.iter().map(String::as_str).chain(text.lines()).filter_map(ip_or_none).collect())
 }
 
 /// Python `is_allowed(ip)`: inside the ignore list or an allowed network.

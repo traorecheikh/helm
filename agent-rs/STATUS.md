@@ -1,10 +1,10 @@
 # Helm agent (Rust): status
 
-Version 3.0.4, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
+Version 3.0.5, `helm-agent` (this directory) replaces `agent/helm_agent.py`. The Python agent is retired: the
 contract suite (`contract/`) now runs against the Rust binary only, and every behaviour that used to be pinned to
 Python's is either kept (because it is right) or replaced by a better one listed below.
 
-State on 2026-12-04 (3.0.4):
+State on 2026-12-19 (3.0.5):
 
 | Check | Command | Result |
 |---|---|---|
@@ -12,7 +12,7 @@ State on 2026-12-04 (3.0.4):
 | Lints | `sh agent-rs/dev.sh integ clippy --workspace --all-targets --locked -- -D warnings` | clean |
 | Unit and integration tests | `sh agent-rs/dev.sh integ test --workspace --locked` | 1062 passed, 0 failed, 2 ignored (a doctest, a child-process helper) |
 | Contract suite, debug build | `sh contract/run.sh` | 539 passed, 0 failed, 0 xfail (3.0.1) |
-| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.4, 12 min 32 s) |
+| Contract suite, release binary | `HELM_CONTRACT_BIN=agent-rs/dist/helm-agent-x86_64-linux-musl sh contract/run.sh` | 539 passed, 0 failed (3.0.5, 10 min 53 s) |
 | PWA | `bun run typecheck`, `lint`, `test`, `build`, `e2e` in `agent-rs/pwa` | clean, 185/185 unit (3.0.3); 6/6 e2e (3.0.1) |
 | Installer, real systemd (Debian 12 containers) | `python install/tests/run.py` | 7/7 modules pass with the x86_64 release binary and the hardened unit |
 | Installer coverage | `python install/tests/run.py --coverage` | 447/447 statements of `install.sh` (100%) |
@@ -24,10 +24,10 @@ Built by `sh agent-rs/build-release.sh` and `ARCH=aarch64 sh agent-rs/build-rele
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,344,056 | `9a9367eaf966163b3a16a8239fe250027988ceb85637fba3feb246cfa3969687` |
-| `helm-agent-3.0.4-x86_64-linux-musl.tar.gz` | 9,396,055 | `5fcf48aa34b1442affe4d478f5df0e89172e61633f810f56e4564a2caa96545c` |
-| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,379,744 | `976380c3dbae80baa7d3faf98b3fc10be0870bb7507d0e8db974a88fa18c341b` |
-| `helm-agent-3.0.4-aarch64-linux-musl.tar.gz` | 8,616,538 | `d658bde93f3fbaf132a5fb7972592963002c6f5bb9269460ead1c019d25b683f` |
+| `helm-agent-x86_64-linux-musl` (static-pie, stripped) | 23,463,096 | `862a17fc50aaab0049e27499f0a9a9f9730234b816892570b28b6b9f6cdf0259` |
+| `helm-agent-3.0.5-x86_64-linux-musl.tar.gz` | 9,449,413 | `58b4c8e77e8f383817e7ac5f63c03ff43480e1fa9bd68d1e7d3c7f70132b190b` |
+| `helm-agent-aarch64-linux-musl` (static, stripped) | 18,511,072 | `a7284aa93e9561e9d4c855f334609fd5d0f7ec3fb1d08302fe7057af730949ef` |
+| `helm-agent-3.0.5-aarch64-linux-musl.tar.gz` | 8,664,342 | `3cbc5bc5b3fe3be9688c87b49a7cc094743ba3b2b9e0183b616d493596f82fb9` |
 
 Each tarball holds `helm-agent` (0755) and `helm-agent.service` (0644), owner 0. x86_64 builds in about 3
 minutes; aarch64 is a native build in an emulated arm64 container and took 27 minutes on this machine. Checked on
@@ -261,6 +261,19 @@ with a `default` response.
 * Binary size: 22 MiB is mostly reqwest/rustls/aws-lc, hickory DNS and the embedded PWA. `opt-level = "s"` would
   save a few MB at some speed cost; not done.
 * The Android app could adopt the generated Kotlin client (`agent-rs/clients/kotlin`); not required.
+
+## 3.0.5
+
+Agent protections, and a new Android signing key.
+
+| Change | Detail |
+|---|---|
+| Operators are never banned | Every ban-watcher round lifts an automated ban (fail2ban jail, CrowdSec scenario on that exact address) that reached an operator: an address in `{perimeter}/operators.txt` (recent SSH key logins, written by the host's own timer) or an owner phone seen in the last hour. A phone's address alone lifts only web-scan bans (`traefik-*` jails, CrowdSec http-probing/crawl/sensitive-files/bad-user-agent); SSH, recidive and brute-force bans need a key login from that address. A deliberate ban (Helm's table, manual table, Helm or hand-made CrowdSec decision, a range decision) is never lifted: `operator_banned` alert instead. If a source cannot be read, nothing is lifted. |
+| Life-ban judge | `judge_pass` (every 60 s) bans permanently only on evidence a browser cannot produce: a dedicated attack tool's User-Agent (zgrab, nuclei, sqlmap, …) on a path no real site serves (`.env`, `.git`, phpunit, traversal, `/etc/passwd`, backup archives). Generic clients (curl, python-requests, Go) and browser headers never count. Skips operators, owner networks and every address `ban_protected` refuses (phones, server, Cloudflare, private, never-blocked countries). `Cf-Ipcountry` is trusted only from Cloudflare edges. |
+| Exposure alerts | An attack path answered 2xx raises one alert per known site (routed hosts only) per hour, at most five per pass. |
+| New signing key | The release key was lost: 3.0.5 is signed with a new one (`CN=Helm`, SHA-256 `14e9e675…`). Android refuses it as an update to 3.0.4: uninstall the app, install 3.0.5, pair the phone again. |
+
+Unit tests of the touched crates 378/378; contract suite 539/539 on the x86_64 release binary; Android unit tests pass.
 
 ## 3.0.4
 

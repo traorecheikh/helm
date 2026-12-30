@@ -21,10 +21,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * `POST /devices/{action}` body: `requestId` for approve/deny, `deviceId` for revoke.
+ * `POST /devices/{action}` body: `requestId` for approve/deny; `deviceId` for revoke, rename, promote, demote.
  *
  * @param requestId Pairing request to approve or deny.
- * @param deviceId Device to revoke.
+ * @param deviceId Device to revoke, rename, promote or demote.
+ * @param name New name (rename), cut to 60 characters.
  */
 @Serializable
 
@@ -34,9 +35,13 @@ data class DeviceActionBody (
     @SerialName(value = "requestId")
     val requestId: kotlin.String? = null,
 
-    /* Device to revoke. */
+    /* Device to revoke, rename, promote or demote. */
     @SerialName(value = "deviceId")
-    val deviceId: kotlin.String? = null
+    val deviceId: kotlin.String? = null,
+
+    /* New name (rename), cut to 60 characters. */
+    @SerialName(value = "name")
+    val name: kotlin.String? = null
 
 ) {
 

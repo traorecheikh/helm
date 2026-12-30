@@ -237,7 +237,7 @@ def test_devices_lists_active_phones(agent):
     assert r.status == 200
     assert [d["deviceId"] for d in r.json["devices"]] == ["owner", "member"]
     assert r.json["devices"][0] == {"deviceId": "owner", "name": "Owner phone", "role": "owner", "addedAt": 0,
-                                    "lastSeenAt": r.json["devices"][0]["lastSeenAt"], "lastIp": "127.0.0.1"}
+                                    "lastSeenAt": r.json["devices"][0]["lastSeenAt"], "lastIp": "127.0.0.1", "primary": True}
     assert r.json["pending"] == []
 
 
@@ -256,7 +256,7 @@ def test_revoke_self_or_unknown(agent, body):
     assert (r.status, r.json) == (400, {"error": "You cannot revoke this phone from itself"})
 
 
-@pytest.mark.parametrize("path", ["/devices/rename", "/devices/", "/devices/x/approve/more"])
+@pytest.mark.parametrize("path", ["/devices/shout", "/devices/", "/devices/x/approve/more"])
 def test_device_unknown_action(agent, path):
     r = agent.post(path, {"requestId": "x"}, validate=False)
     assert (r.status, r.json) == (404, {"error": "Not found"})
@@ -267,6 +267,84 @@ def test_device_action_body_must_be_an_object(agent):
     assert (r.status, r.json) == (400, {"error": "Send a JSON object"})
     r = agent.post("/devices/approve", [1], who="member")
     assert (r.status, r.json) == (400, {"error": "Send a JSON object"})  # Python parsed the body before the owner check
+
+
+# ------------------------------------------------------------------ names and co-owners
+
+FIRST = "The first owner cannot be removed or demoted"
+
+
+def listed(a, who="owner"):
+    return {d["deviceId"]: d for d in a.get("/devices", who=who).json["devices"]}
+
+
+def test_rename(agent):
+    a = agent
+    r = a.post("/devices/rename", {"deviceId": "member", "name": "  Poche  " + "x" * 80})
+    assert (r.status, r.json) == (200, {"ok": True})
+    assert listed(a)["member"]["name"] == ("Poche  " + "x" * 80)[:60]
+    assert a.audit_rows("device_renamed")[-1]["detail"].startswith("Member phone -> Poche")
+
+
+@pytest.mark.parametrize("body,status,error", [
+    ({"deviceId": "member", "name": "   "}, 400, "Give the phone a name"),
+    ({"deviceId": "member"}, 400, "Give the phone a name"),
+    ({"deviceId": "nobody", "name": "A"}, 404, "That phone is not paired"),
+])
+def test_rename_refused(agent, body, status, error):
+    r = agent.post("/devices/rename", body)
+    assert (r.status, r.json) == (status, {"error": error})
+
+
+def test_promote_then_demote(agent):
+    a = agent
+    assert a.post("/devices/promote", {"deviceId": "member"}).json == {"ok": True}
+    assert listed(a, "member")["member"]["role"] == "owner"  # an owner-only route now answers it
+    assert a.audit_rows("device_promoted")[-1]["detail"] == "Member phone"
+    assert a.post("/devices/demote", {"deviceId": "member"}).json == {"ok": True}
+    assert a.get("/devices", who="member").status == 403
+    assert a.audit_rows("device_demoted")[-1]["detail"] == "Member phone"
+
+
+def test_only_the_first_owner_is_primary(agent):
+    agent.post("/devices/promote", {"deviceId": "member"})
+    assert {i: d["primary"] for i, d in listed(agent).items()} == {"owner": True, "member": False}
+
+
+@pytest.mark.parametrize("action", ["demote", "revoke"])
+def test_a_co_owner_cannot_touch_the_first_owner(agent, action):
+    agent.post("/devices/promote", {"deviceId": "member"})
+    r = agent.post(f"/devices/{action}", {"deviceId": "owner"}, who="member")
+    assert (r.status, r.json) == (400, {"error": FIRST})
+    assert listed(agent)["owner"]["role"] == "owner"
+
+
+def test_nobody_demotes_themself(agent):
+    agent.post("/devices/promote", {"deviceId": "member"})
+    r = agent.post("/devices/demote", {"deviceId": "member"}, who="member")
+    assert (r.status, r.json) == (400, {"error": "You cannot change your own rights"})
+
+
+@pytest.mark.parametrize("action", ["promote", "demote"])
+@pytest.mark.parametrize("body", [{"deviceId": "nobody"}, {}])
+def test_rights_of_an_unknown_phone(agent, action, body):
+    r = agent.post(f"/devices/{action}", body)
+    assert (r.status, r.json) == (404, {"error": "That phone is not paired"})
+
+
+@pytest.mark.parametrize("action", ["rename", "promote", "demote"])
+def test_members_cannot_manage_phones(agent, action):
+    r = agent.post(f"/devices/{action}", {"deviceId": "member", "name": "A"}, who="member")
+    assert r.status == 403
+    assert listed(agent)["member"]["role"] == "member"
+
+
+def test_capabilities_tells_each_phone_its_role(agent):
+    a = agent
+    assert a.get("/capabilities").json["role"] == "owner"
+    assert a.get("/capabilities", who="member").json["role"] == "member"  # not from the shared cache
+    a.post("/devices/promote", {"deviceId": "member"})
+    assert a.get("/capabilities", who="member").json["role"] == "owner"
 
 
 # ------------------------------------------------------------------ audit
@@ -316,7 +394,7 @@ def test_capabilities_nothing_installed(agent):
     r = agent.get("/capabilities")
     assert r.status == 200
     assert r.json == {"platform": "none", "dokploy": False, "coolify": False, "docker": False, "fail2ban": False, "crowdsec": False,
-                      "traefik": False, "stalwart": False, "ssh": False, "version": "3"}
+                      "traefik": False, "stalwart": False, "ssh": False, "version": "3", "role": "owner"}
 
 
 def test_capabilities_dokploy_and_docker(make_agent):

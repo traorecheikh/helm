@@ -652,7 +652,7 @@
         "tags": [
           "access"
         ],
-        "summary": "`POST /devices/{action}` (owner), action = last path segment: `approve`, `deny` (body `requestId`) or `revoke`\n(body `deviceId`). Python: `Handler.manage_devices`. 404 `That request expired or was already handled`; 400 `You\ncannot revoke this phone from itself` (also for an unknown device); 404 `Not found` for another action. Audits\n`device_approved`, `device_denied` (`<name> <fingerprint>`), `device_revoked` (`<name>`); revoke publishes\n`system/device_revoked` to owners. An approved phone becomes a `member`.",
+        "summary": "`POST /devices/{action}` (owner), action = last path segment: `approve`, `deny` (body `requestId`), `revoke`,\n`rename` (+ `name`), `promote` or `demote` (body `deviceId`). Nobody removes or demotes the first owner. Python: `Handler.manage_devices`. 404 `That request expired or was already handled`; 400 `You\ncannot revoke this phone from itself` (also for an unknown device); 404 `Not found` for another action. Audits\n`device_approved`, `device_denied` (`<name> <fingerprint>`), `device_revoked` (`<name>`); revoke publishes\n`system/device_revoked` to owners. An approved phone becomes a `member`.",
         "operationId": "device_action",
         "parameters": [
           {
@@ -4703,6 +4703,13 @@
           "version": {
             "type": "string",
             "description": "Agent version, `\"3\"`."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The calling phone's role now, `owner` or `member`. Never cached."
           }
         }
       },
@@ -5250,7 +5257,7 @@
       },
       "DeviceActionBody": {
         "type": "object",
-        "description": "`POST /devices/{action}` body: `requestId` for approve/deny, `deviceId` for revoke.",
+        "description": "`POST /devices/{action}` body: `requestId` for approve/deny; `deviceId` for revoke, rename, promote, demote.",
         "properties": {
           "requestId": {
             "type": [
@@ -5264,7 +5271,14 @@
               "string",
               "null"
             ],
-            "description": "Device to revoke."
+            "description": "Device to revoke, rename, promote or demote."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New name (rename), cut to 60 characters."
           }
         }
       },
@@ -5272,7 +5286,8 @@
         "type": "object",
         "description": "One paired device in `GET /devices`.",
         "required": [
-          "deviceId"
+          "deviceId",
+          "primary"
         ],
         "properties": {
           "deviceId": {
@@ -5315,6 +5330,10 @@
               "null"
             ],
             "description": "Address of the last signed request."
+          },
+          "primary": {
+            "type": "boolean",
+            "description": "The first owner: no other phone can remove or demote it."
           }
         }
       },

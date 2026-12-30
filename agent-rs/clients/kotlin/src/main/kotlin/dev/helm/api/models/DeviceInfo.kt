@@ -24,6 +24,7 @@ import kotlinx.serialization.Contextual
  * One paired device in `GET /devices`.
  *
  * @param deviceId Device id.
+ * @param primary The first owner: no other phone can remove or demote it.
  * @param name Name.
  * @param role `owner` or `member`.
  * @param addedAt Unix seconds.
@@ -37,6 +38,10 @@ data class DeviceInfo (
     /* Device id. */
     @SerialName(value = "deviceId")
     val deviceId: kotlin.String,
+
+    /* The first owner: no other phone can remove or demote it. */
+    @SerialName(value = "primary")
+    val primary: kotlin.Boolean,
 
     /* Name. */
     @SerialName(value = "name")

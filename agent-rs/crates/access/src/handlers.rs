@@ -248,18 +248,21 @@ pub async fn pair_status(s: AppState, request_id: String) -> ApiResult<Reply<dto
 /// `GET /capabilities` (any phone, cached 60 s under `capabilities`). Python: `capabilities()`.
 #[utoipa::path(get, path = "/capabilities", tag = "access", security(("helm" = [])),
     responses((status = 200, body = dto::Capabilities), (status = 401, body = ErrorBody), (status = 429, body = ErrorBody)))]
-pub async fn capabilities(State(s): State<AppState>, _d: Device) -> ApiResult<Reply<dto::Capabilities>> {
+pub async fn capabilities(State(s): State<AppState>, device: Device) -> ApiResult<Reply<dto::Capabilities>> {
     let state = s.clone();
-    Ok(Reply(s.cached("capabilities", 60.0, move || crate::caps::capabilities(state)).await?))
+    let mut caps: dto::Capabilities = s.cached("capabilities", 60.0, move || crate::caps::capabilities(state)).await?;
+    caps.role = Some(if device.is_owner() { "owner" } else { "member" }.into());
+    Ok(Reply(caps))
 }
 
 /// Python `devices()`.
 pub async fn device_list(s: &AppState) -> ApiResult<dto::Devices> {
     let since = s.unix() - REQUEST_TTL;
     s.db.call(move |con| {
-        let mut stmt = con.prepare(
-            "SELECT id deviceId, name, role, added_at addedAt, last_seen_at lastSeenAt, last_ip lastIp FROM devices WHERE revoked=0",
-        )?;
+        let mut stmt = con.prepare(&format!(
+            "SELECT id deviceId, name, role, added_at addedAt, last_seen_at lastSeenAt, last_ip lastIp, \
+             id IS ({PRIMARY_SQL}) isPrimary FROM devices WHERE revoked=0",
+        ))?;
         let devices = stmt
             .query_map([], |r| {
                 Ok(dto::DeviceInfo {
@@ -269,6 +272,7 @@ pub async fn device_list(s: &AppState) -> ApiResult<dto::Devices> {
                     added_at: r.get(3)?,
                     last_seen_at: r.get(4)?,
                     last_ip: r.get(5)?,
+                    primary: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -303,6 +307,33 @@ fn text_or_none(v: Option<&str>) -> &str {
     v.unwrap_or("None")
 }
 
+const FIRST_OWNER: &str = "The first owner cannot be removed or demoted";
+
+/// The first owner: the oldest paired phone with owner rights.
+const PRIMARY_SQL: &str = "SELECT id FROM devices WHERE role='owner' AND revoked=0 ORDER BY added_at, rowid LIMIT 1";
+
+struct Paired {
+    id: String,
+    name: Option<String>,
+    primary: bool,
+}
+
+/// A paired (not revoked) phone, or 404.
+async fn paired_phone(s: &AppState, id: String) -> ApiResult<Paired> {
+    let found =
+        s.db.call(move |con| {
+            let sql = format!("SELECT id, name, id IS ({PRIMARY_SQL}) FROM devices WHERE id=? AND revoked=0");
+            let mut stmt = con.prepare(&sql)?;
+            let mut rows = stmt.query([&id])?;
+            match rows.next()? {
+                Some(r) => Ok(Some(Paired { id: r.get(0)?, name: r.get(1)?, primary: r.get(2)? })),
+                None => Ok(None),
+            }
+        })
+        .await?;
+    found.ok_or_else(|| ApiError::NotFound("That phone is not paired".into()))
+}
+
 struct Request {
     id: String,
     name: Option<String>,
@@ -314,8 +345,8 @@ enum Handled {
     Done(Request),
 }
 
-/// `POST /devices/{action}` (owner), action = last path segment: `approve`, `deny` (body `requestId`) or `revoke`
-/// (body `deviceId`). Python: `Handler.manage_devices`. 404 `That request expired or was already handled`; 400 `You
+/// `POST /devices/{action}` (owner), action = last path segment: `approve`, `deny` (body `requestId`), `revoke`,
+/// `rename` (+ `name`), `promote` or `demote` (body `deviceId`). Nobody removes or demotes the first owner. Python: `Handler.manage_devices`. 404 `That request expired or was already handled`; 400 `You
 /// cannot revoke this phone from itself` (also for an unknown device); 404 `Not found` for another action. Audits
 /// `device_approved`, `device_denied` (`<name> <fingerprint>`), `device_revoked` (`<name>`); revoke publishes
 /// `system/device_revoked` to owners. An approved phone becomes a `member`.
@@ -376,9 +407,41 @@ pub async fn device_action(
             s.audit(device.name(), if approve { "device_approved" } else { "device_denied" }, detail, &device.ip).await?;
             Ok(Reply(OkReply::YES))
         }
+        "rename" => {
+            let name: String = field_str(&data, "name").trim().chars().take(60).collect();
+            if name.is_empty() {
+                return Err(ApiError::bad("Give the phone a name"));
+            }
+            let target = paired_phone(&s, field_str(&data, "deviceId")).await?;
+            let (id, new_name) = (target.id, name.clone());
+            s.db.call(move |con| con.execute("UPDATE devices SET name=? WHERE id=?", [&new_name, &id])).await?;
+            let detail = format!("{} -> {name}", text_or_none(target.name.as_deref()));
+            s.audit(device.name(), "device_renamed", &detail, &device.ip).await?;
+            Ok(Reply(OkReply::YES))
+        }
+        "promote" | "demote" => {
+            let promote = action == "promote";
+            let target = paired_phone(&s, field_str(&data, "deviceId")).await?;
+            if !promote {
+                if target.id == device.id() {
+                    return Err(ApiError::bad("You cannot change your own rights"));
+                }
+                if target.primary {
+                    return Err(ApiError::bad(FIRST_OWNER));
+                }
+            }
+            let (id, role) = (target.id, if promote { "owner" } else { "member" });
+            s.db.call(move |con| con.execute("UPDATE devices SET role=? WHERE id=?", [role, id.as_str()])).await?;
+            let detail = text_or_none(target.name.as_deref());
+            s.audit(device.name(), if promote { "device_promoted" } else { "device_demoted" }, detail, &device.ip).await?;
+            Ok(Reply(OkReply::YES))
+        }
         "revoke" => {
             let target_id = field_str(&data, "deviceId");
             let me = device.id().to_owned();
+            if target_id != me && paired_phone(&s, target_id.clone()).await.is_ok_and(|t| t.primary) {
+                return Err(ApiError::bad(FIRST_OWNER));
+            }
             let target =
                 s.db.call(move |con| {
                     let row = {

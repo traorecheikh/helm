@@ -49,6 +49,7 @@ pub async fn capabilities(state: AppState) -> ApiResult<Capabilities> {
         stalwart,
         ssh,
         version: VERSION.into(),
+        role: None,
     })
 }
 

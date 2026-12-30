@@ -1,14 +1,16 @@
 // Settings (Android Settings.kt, SettingsDevices.kt): look, language, platform, phones (owner), activity (owner),
 // and forgetting this server. Devices: approve or deny a waiting phone after comparing its code, remove a phone.
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { agent } from '@/api/endpoints'
+import type { S } from '@/api/endpoints'
 import type { PlatformId } from '@/api/platform'
 import { ago, dateTime, flag } from '@/lib/fmt'
 import { setLang, t, useLang, type Lang } from '@/lib/i18n'
 import { useAction, useApi } from '@/state/query'
 import { useSession } from '@/state/session'
 import { setTheme, useTheme, type Theme } from '@/state/theme'
-import { Banner, Btn, Confirm, K, Li, Notice, Pill, Screen, Seg, Stat } from '@/ui/kit'
+import { Banner, Btn, Confirm, Field, K, Li, Notice, Pill, Screen, Seg, Sheet, Stat } from '@/ui/kit'
 import { Load } from '@/ui/load'
 
 export function Settings() {
@@ -88,9 +90,18 @@ export function Devices() {
   const { session, isOwner } = useSession()
   const q = useApi(['devices'], agent.devices, { every: 10_000, enabled: isOwner })
   const logins = useApi(['logins'], agent.logins, { enabled: isOwner })
-  const act = useAction((v: { action: 'approve' | 'deny' | 'revoke'; requestId?: string; deviceId?: string; name: string }) => agent.deviceAction(v.action, { requestId: v.requestId, deviceId: v.deviceId }), {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const act = useAction((v: DeviceAction) => agent.deviceAction(v.action, { requestId: v.requestId, deviceId: v.deviceId, name: v.action === 'rename' ? v.name : undefined }), {
     invalidate: [['devices']],
-    done: (_, v) => ({ approve: t('{name} can now use Helm', { name: v.name }), deny: t('Request declined'), revoke: t('{name} was removed', { name: v.name }) })[v.action],
+    done: (_, v) =>
+      ({
+        approve: t('{name} can now use Helm', { name: v.name }),
+        deny: t('Request declined'),
+        revoke: t('{name} was removed', { name: v.name }),
+        rename: t('Renamed to {name}', { name: v.name }),
+        promote: t('{name} is now an owner', { name: v.name }),
+        demote: t('{name} is now a member', { name: v.name }),
+      })[v.action],
   })
   if (!isOwner) {
     return (
@@ -140,9 +151,9 @@ export function Devices() {
               return (
                 <div key={dev.deviceId} className="flex items-center gap-2 border-b border-line">
                   <div className="min-w-0 flex-1">
-                    <Li title={<span>{dev.name || t('Phone')}</span>} sub={[dev.role === 'owner' ? t('Owner') : t('Member'), dev.lastSeenAt ? t('seen {ago}', { ago: ago(dev.lastSeenAt) }) : null, dev.lastIp].filter(Boolean).join(' · ')} right={me ? <Pill tone="ok">{t('This phone')}</Pill> : undefined} />
+                    <Li onClick={() => setOpenId(dev.deviceId)} title={<span>{dev.name || t('Phone')}</span>} sub={[dev.role === 'owner' ? t('Owner') : t('Member'), dev.lastSeenAt ? t('seen {ago}', { ago: ago(dev.lastSeenAt) }) : null, dev.lastIp].filter(Boolean).join(' · ')} right={me ? <Pill tone="ok">{t('This phone')}</Pill> : undefined} />
                   </div>
-                  {!me && (
+                  {!me && !dev.primary && (
                     <Confirm
                       title={t('Remove {name}?', { name: dev.name || t('this phone') })}
                       body={t('It loses access at once. It can ask again later.')}
@@ -158,6 +169,11 @@ export function Devices() {
                 </div>
               )
             })}
+            {d.devices.map((dev) =>
+              dev.deviceId === openId ? (
+                <PhoneSheet key={dev.deviceId} dev={dev} me={dev.deviceId === session?.deviceId} busy={act.isPending} onClose={() => setOpenId(null)} onAction={(v) => act.mutate(v)} />
+              ) : null,
+            )}
           </>
         )}
       </Load>
@@ -173,6 +189,37 @@ export function Devices() {
   )
 }
 
+type DeviceAction = { action: 'approve' | 'deny' | 'revoke' | 'rename' | 'promote' | 'demote'; requestId?: string; deviceId?: string; name: string }
+
+/** One paired phone: its name and, except for the first owner and yourself, its owner rights. */
+function PhoneSheet({ dev, me, busy, onClose, onAction }: { dev: S['DeviceInfo']; me: boolean; busy: boolean; onClose: () => void; onAction: (v: DeviceAction) => void }) {
+  const current = dev.name || t('Phone')
+  const [name, setName] = useState(dev.name ?? '')
+  const owner = dev.role === 'owner'
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()} title={current}>
+      <Field label={t('Name of this phone')} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+      <Btn disabled={busy || !name.trim() || name.trim() === dev.name} onClick={() => onAction({ action: 'rename', deviceId: dev.deviceId, name: name.trim() })}>
+        {t('Save name')}
+      </Btn>
+      {!me && !dev.primary && (
+        <Confirm
+          title={owner ? t('Remove owner rights from {name}?', { name: current }) : t('Make {name} an owner?', { name: current })}
+          body={owner ? t('It can still see everything but no longer change anything.') : t('It can change the server and manage other phones, and its address is never banned.')}
+          confirm={owner ? t('Remove owner rights') : t('Make owner')}
+          danger={owner}
+          onConfirm={() => onAction({ action: owner ? 'demote' : 'promote', deviceId: dev.deviceId, name: current })}
+          trigger={(open) => (
+            <Btn variant={owner ? 'plain' : 'signal'} className="mt-2" disabled={busy} onClick={open}>
+              {owner ? t('Remove owner rights') : t('Make owner')}
+            </Btn>
+          )}
+        />
+      )}
+    </Sheet>
+  )
+}
+
 const actionWord = (a: string): string =>
   ({
     manual_ban: t('Banned'),
@@ -183,6 +230,9 @@ const actionWord = (a: string): string =>
     device_approved: t('Approved a phone'),
     device_denied: t('Declined a phone'),
     device_revoked: t('Removed a phone'),
+    device_renamed: t('Renamed a phone'),
+    device_promoted: t('Gave owner rights'),
+    device_demoted: t('Removed owner rights'),
     panic_on: t('Lockdown on'),
     panic_off: t('Lockdown off'),
     disk_clean: t('Cleaned the disk'),

@@ -33,6 +33,7 @@ import kotlinx.serialization.Contextual
  * @param stalwart `HELM_STALWART_ENV` names an existing file.
  * @param ssh SSH countries configured (`HELM_SSH_ALLOW_COUNTRIES`).
  * @param version Agent version, `\"3\"`.
+ * @param role The calling phone's role now, `owner` or `member`. Never cached.
  */
 @Serializable
 
@@ -76,7 +77,11 @@ data class Capabilities (
 
     /* Agent version, `\"3\"`. */
     @SerialName(value = "version")
-    val version: kotlin.String
+    val version: kotlin.String,
+
+    /* The calling phone's role now, `owner` or `member`. Never cached. */
+    @SerialName(value = "role")
+    val role: kotlin.String? = null
 
 ) {
 

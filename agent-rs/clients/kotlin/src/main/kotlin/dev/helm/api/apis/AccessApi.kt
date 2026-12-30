@@ -204,7 +204,7 @@ class AccessApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory 
     }
 
     /**
-     * &#x60;POST /devices/{action}&#x60; (owner), action &#x3D; last path segment: &#x60;approve&#x60;, &#x60;deny&#x60; (body &#x60;requestId&#x60;) or &#x60;revoke&#x60; (body &#x60;deviceId&#x60;). Python: &#x60;Handler.manage_devices&#x60;. 404 &#x60;That request expired or was already handled&#x60;; 400 &#x60;You cannot revoke this phone from itself&#x60; (also for an unknown device); 404 &#x60;Not found&#x60; for another action. Audits &#x60;device_approved&#x60;, &#x60;device_denied&#x60; (&#x60;&lt;name&gt; &lt;fingerprint&gt;&#x60;), &#x60;device_revoked&#x60; (&#x60;&lt;name&gt;&#x60;); revoke publishes &#x60;system/device_revoked&#x60; to owners. An approved phone becomes a &#x60;member&#x60;.
+     * &#x60;POST /devices/{action}&#x60; (owner), action &#x3D; last path segment: &#x60;approve&#x60;, &#x60;deny&#x60; (body &#x60;requestId&#x60;), &#x60;revoke&#x60;, &#x60;rename&#x60; (+ &#x60;name&#x60;), &#x60;promote&#x60; or &#x60;demote&#x60; (body &#x60;deviceId&#x60;). Nobody removes or demotes the first owner. Python: &#x60;Handler.manage_devices&#x60;. 404 &#x60;That request expired or was already handled&#x60;; 400 &#x60;You cannot revoke this phone from itself&#x60; (also for an unknown device); 404 &#x60;Not found&#x60; for another action. Audits &#x60;device_approved&#x60;, &#x60;device_denied&#x60; (&#x60;&lt;name&gt; &lt;fingerprint&gt;&#x60;), &#x60;device_revoked&#x60; (&#x60;&lt;name&gt;&#x60;); revoke publishes &#x60;system/device_revoked&#x60; to owners. An approved phone becomes a &#x60;member&#x60;.
      * 
      * @param action approve, deny or revoke
      * @param deviceActionBody 
@@ -236,7 +236,7 @@ class AccessApi(basePath: kotlin.String = defaultBasePath, client: Call.Factory 
     }
 
     /**
-     * &#x60;POST /devices/{action}&#x60; (owner), action &#x3D; last path segment: &#x60;approve&#x60;, &#x60;deny&#x60; (body &#x60;requestId&#x60;) or &#x60;revoke&#x60; (body &#x60;deviceId&#x60;). Python: &#x60;Handler.manage_devices&#x60;. 404 &#x60;That request expired or was already handled&#x60;; 400 &#x60;You cannot revoke this phone from itself&#x60; (also for an unknown device); 404 &#x60;Not found&#x60; for another action. Audits &#x60;device_approved&#x60;, &#x60;device_denied&#x60; (&#x60;&lt;name&gt; &lt;fingerprint&gt;&#x60;), &#x60;device_revoked&#x60; (&#x60;&lt;name&gt;&#x60;); revoke publishes &#x60;system/device_revoked&#x60; to owners. An approved phone becomes a &#x60;member&#x60;.
+     * &#x60;POST /devices/{action}&#x60; (owner), action &#x3D; last path segment: &#x60;approve&#x60;, &#x60;deny&#x60; (body &#x60;requestId&#x60;), &#x60;revoke&#x60;, &#x60;rename&#x60; (+ &#x60;name&#x60;), &#x60;promote&#x60; or &#x60;demote&#x60; (body &#x60;deviceId&#x60;). Nobody removes or demotes the first owner. Python: &#x60;Handler.manage_devices&#x60;. 404 &#x60;That request expired or was already handled&#x60;; 400 &#x60;You cannot revoke this phone from itself&#x60; (also for an unknown device); 404 &#x60;Not found&#x60; for another action. Audits &#x60;device_approved&#x60;, &#x60;device_denied&#x60; (&#x60;&lt;name&gt; &lt;fingerprint&gt;&#x60;), &#x60;device_revoked&#x60; (&#x60;&lt;name&gt;&#x60;); revoke publishes &#x60;system/device_revoked&#x60; to owners. An approved phone becomes a &#x60;member&#x60;.
      * 
      * @param action approve, deny or revoke
      * @param deviceActionBody 

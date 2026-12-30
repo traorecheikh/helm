@@ -114,6 +114,8 @@ function stream(frames: string[], keepOpen: boolean): Response {
   return new HttpResponse(body, { status: 200, headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } })
 }
 
+const firstOwner = () => [...agent.devices.values()].filter((d) => d.role === 'owner' && !d.revoked).sort((a, b) => a.addedAt - b.addedAt)[0]
+
 const PROXY_OWNER = new Set(['application.update', 'compose.update', 'settings.cleanAll', 'application.saveEnvironment', 'compose.saveEnvironment', 'schedule.runManually'])
 
 export const handlers: HttpHandler[] = [
@@ -164,7 +166,7 @@ export const handlers: HttpHandler[] = [
   ),
 
   // Overview
-  route('get', '/capabilities', () => D.capabilities()),
+  route('get', '/capabilities', ({ device }) => ({ ...D.capabilities(), role: agent.devices.get(device.deviceId)?.role })),
   route('get', '/stats', () => D.stats()),
   route('get', '/host', () => D.host()),
   route('get', '/uptime', () => D.uptime()),
@@ -179,7 +181,7 @@ export const handlers: HttpHandler[] = [
     'get',
     '/devices',
     () => ({
-      devices: [...agent.devices.values()].filter((d) => !d.revoked).map((d) => ({ deviceId: d.deviceId, name: d.name, role: d.role, addedAt: d.addedAt, lastSeenAt: d.lastSeenAt, lastIp: '192.0.2.10' })),
+      devices: [...agent.devices.values()].filter((d) => !d.revoked).map((d) => ({ deviceId: d.deviceId, name: d.name, role: d.role, addedAt: d.addedAt, lastSeenAt: d.lastSeenAt, lastIp: '192.0.2.10', primary: d === firstOwner() })),
       pending: [...agent.requests.values()].filter((r) => r.status === 'pending').map((r) => ({ requestId: r.requestId, deviceName: r.name, ip: '198.51.100.8', requestedAt: now() - 30, fingerprint: 'AB12C-DE34F' })),
     }),
     { owner: true },
@@ -194,6 +196,14 @@ export const handlers: HttpHandler[] = [
         if (!req || req.status !== 'pending') throw new Reply(404, 'That request expired or was already handled')
         if (action === 'approve') agent.approve(req.requestId)
         else agent.deny(req.requestId)
+        return { ok: true }
+      }
+      if (action === 'rename' || action === 'promote' || action === 'demote') {
+        const d = agent.devices.get(String(body.deviceId ?? ''))
+        if (!d || d.revoked) throw new Reply(404, 'That phone is not paired')
+        if (action === 'rename') d.name = String(body.name ?? '').trim().slice(0, 60)
+        else if (action === 'demote' && d === firstOwner()) throw new Reply(400, 'The first owner cannot be removed or demoted')
+        else d.role = action === 'promote' ? 'owner' : 'member'
         return { ok: true }
       }
       if (action === 'revoke') {

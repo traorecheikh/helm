@@ -121,6 +121,9 @@ pub struct Capabilities {
     pub ssh: bool,
     /// Agent version, `"3"`.
     pub version: String,
+    /// The calling phone's role now, `owner` or `member`. Never cached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// One paired device in `GET /devices`.
@@ -142,6 +145,8 @@ pub struct DeviceInfo {
     /// Address of the last signed request.
     #[serde(rename = "lastIp")]
     pub last_ip: Option<String>,
+    /// The first owner: no other phone can remove or demote it.
+    pub primary: bool,
 }
 
 /// A pairing request waiting for the owner.
@@ -171,15 +176,18 @@ pub struct Devices {
     pub pending: Vec<PendingRequest>,
 }
 
-/// `POST /devices/{action}` body: `requestId` for approve/deny, `deviceId` for revoke.
+/// `POST /devices/{action}` body: `requestId` for approve/deny; `deviceId` for revoke, rename, promote, demote.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema, PartialEq)]
 pub struct DeviceActionBody {
     /// Pairing request to approve or deny.
     #[serde(default, rename = "requestId", skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
-    /// Device to revoke.
+    /// Device to revoke, rename, promote or demote.
     #[serde(default, rename = "deviceId", skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
+    /// New name (rename), cut to 60 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// One row of `GET /logins` (owner, cached 30 s): SSH logins grouped by (kind, user, ip) plus paired phones.

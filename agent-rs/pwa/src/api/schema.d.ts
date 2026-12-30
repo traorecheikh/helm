@@ -191,8 +191,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** `POST /devices/{action}` (owner), action = last path segment: `approve`, `deny` (body `requestId`) or `revoke`
-         *     (body `deviceId`). Python: `Handler.manage_devices`. 404 `That request expired or was already handled`; 400 `You
+        /** `POST /devices/{action}` (owner), action = last path segment: `approve`, `deny` (body `requestId`), `revoke`,
+         *     `rename` (+ `name`), `promote` or `demote` (body `deviceId`). Nobody removes or demotes the first owner. Python: `Handler.manage_devices`. 404 `That request expired or was already handled`; 400 `You
          *     cannot revoke this phone from itself` (also for an unknown device); 404 `Not found` for another action. Audits
          *     `device_approved`, `device_denied` (`<name> <fingerprint>`), `device_revoked` (`<name>`); revoke publishes
          *     `system/device_revoked` to owners. An approved phone becomes a `member`. */
@@ -1474,6 +1474,8 @@ export interface components {
             ssh: boolean;
             /** @description Agent version, `"3"`. */
             version: string;
+            /** @description The calling phone's role now, `owner` or `member`. Never cached. */
+            role?: string | null;
         };
         /** @description One certificate in `GET /certs` (cached 3600 s under `certs`), soonest expiry first. */
         Cert: {
@@ -1737,12 +1739,14 @@ export interface components {
              */
             rows: number;
         };
-        /** @description `POST /devices/{action}` body: `requestId` for approve/deny, `deviceId` for revoke. */
+        /** @description `POST /devices/{action}` body: `requestId` for approve/deny; `deviceId` for revoke, rename, promote, demote. */
         DeviceActionBody: {
             /** @description Pairing request to approve or deny. */
             requestId?: string | null;
-            /** @description Device to revoke. */
+            /** @description Device to revoke, rename, promote or demote. */
             deviceId?: string | null;
+            /** @description New name (rename), cut to 60 characters. */
+            name?: string | null;
         };
         /** @description One paired device in `GET /devices`. */
         DeviceInfo: {
@@ -1764,6 +1768,8 @@ export interface components {
             lastSeenAt?: number | null;
             /** @description Address of the last signed request. */
             lastIp?: string | null;
+            /** @description The first owner: no other phone can remove or demote it. */
+            primary: boolean;
         };
         /** @description `GET /devices` (owner). */
         Devices: {

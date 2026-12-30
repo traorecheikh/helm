@@ -1,8 +1,9 @@
 // Who this phone is to the agent: unpaired, or paired as owner / member, plus the app platform it shows.
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { auth } from '@/api/client'
 import { deviceKey, forget, loadSession, saveSession, type Role, type Session } from '@/api/identity'
+import { agent } from '@/api/endpoints'
 import type { PlatformId } from '@/api/platform'
 
 const PLATFORM_KEY = 'helm.platform'
@@ -109,6 +110,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return next
     })
   }, [])
+
+  // The owner can give or take owner rights at any time: ask the agent what this phone is now.
+  useQuery({
+    queryKey: ['role'],
+    enabled: phase === 'paired',
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const caps = await agent.capabilities()
+      const role: Role | null = caps.role === 'owner' || caps.role === 'member' ? caps.role : null
+      setSession((s) => {
+        if (!s || !role || s.role === role) return s
+        const next = { ...s, role }
+        void saveSession(next)
+        return next
+      })
+      return role
+    },
+  })
 
   const value = useMemo<SessionValue>(
     () => ({

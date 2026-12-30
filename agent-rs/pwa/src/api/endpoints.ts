@@ -23,7 +23,7 @@ export const agent = {
 
   // Devices (owner)
   devices: () => call(api.GET('/devices')),
-  deviceAction: (action: 'approve' | 'deny' | 'revoke', body: { requestId?: string; deviceId?: string }) =>
+  deviceAction: (action: 'approve' | 'deny' | 'revoke' | 'rename' | 'promote' | 'demote', body: { requestId?: string; deviceId?: string; name?: string }) =>
     call(api.POST('/devices/{action}', { params: { path: { action } }, body })),
   logins: () => call(api.GET('/logins')),
   audit: (limit = 100) => call(api.GET('/audit', { params: { query: { limit } } })),

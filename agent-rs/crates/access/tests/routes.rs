@@ -182,7 +182,7 @@ async fn devices_list() {
     assert!(!r.text().contains("pubkey") && !r.text().contains(&t.owner.pubkey_b64()), "keys never leave the server");
     let owner = &body["devices"][0];
     let keys: Vec<&String> = owner.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["deviceId", "name", "role", "addedAt", "lastSeenAt", "lastIp"]);
+    assert_eq!(keys, ["deviceId", "name", "role", "addedAt", "lastSeenAt", "lastIp", "primary"]);
     assert_eq!(owner["lastIp"], "127.0.0.1");
     assert_eq!(
         body["pending"],
@@ -330,12 +330,14 @@ async fn audit_rows_newest_first() {
 #[tokio::test]
 async fn capabilities_with_nothing_configured() {
     let t = app();
-    for who in [&t.owner, &t.member] {
+    for (who, role) in [(&t.owner, "owner"), (&t.member, "member")] {
         let r = t.get(who, "/capabilities").await;
         assert_eq!(r.status, 200);
         assert_eq!(
             r.text(),
-            r#"{"platform": "none", "dokploy": false, "coolify": false, "docker": false, "fail2ban": false, "crowdsec": false, "traefik": false, "stalwart": false, "ssh": false, "version": "3"}"#
+            format!(
+                r#"{{"platform": "none", "dokploy": false, "coolify": false, "docker": false, "fail2ban": false, "crowdsec": false, "traefik": false, "stalwart": false, "ssh": false, "version": "3", "role": "{role}"}}"#
+            )
         );
     }
     assert_eq!(t.request(Method::GET, "/capabilities").send().await.status, 401);
@@ -368,7 +370,7 @@ async fn capabilities_of_a_full_server() {
     assert_eq!(
         r.json(),
         json!({"platform": "dokploy", "dokploy": true, "coolify": false, "docker": true, "fail2ban": true, "crowdsec": true,
-               "traefik": true, "stalwart": true, "ssh": true, "version": "3"})
+               "traefik": true, "stalwart": true, "ssh": true, "version": "3", "role": "member"})
     );
     assert!(t.runner.called(&["docker", "ps", "-q", "--filter", "name=^crowdsec$"]));
 }
